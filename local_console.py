@@ -73,11 +73,22 @@ def skywarn_status(config, warnings, max_age):
     if warnings is None:
         try:
             state_dir = Path(settings.get("DEV", {}).get("TmpDir", "/tmp/SkywarnPlus"))
-            return skywarn_saved_alerts(state_dir / "data.json")
+            state = skywarn_saved_alerts(state_dir / "data.json")
         except FileNotFoundError:
             warnings = SKYWARN_REPORT
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return dict(status="stale", detail="Could not read SkywarnPlus saved alert state. Check that the Crusader account can read data.json.")
+        else:
+            if state["status"] == "clear":
+                report = skywarn_report_status(SKYWARN_REPORT, max_age)
+                # SkywarnPlus can refresh its report without rewriting the saved alert expiry.
+                if report["status"] == "active" and report["updatedAt"] > state["updatedAt"]:
+                    return report
+            return state
+    return skywarn_report_status(warnings, max_age)
+
+
+def skywarn_report_status(warnings, max_age):
     try:
         with warnings.open(encoding="utf-8") as stream:
             modified = fstat(stream.fileno()).st_mtime
