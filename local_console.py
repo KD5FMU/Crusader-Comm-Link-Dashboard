@@ -6,6 +6,7 @@ import hashlib
 import secrets
 import sqlite3
 import struct
+from concurrent.futures import ThreadPoolExecutor
 from http.cookies import SimpleCookie, CookieError
 from os import cpu_count, environ, fchmod, fsync, geteuid, replace
 import html
@@ -131,42 +132,49 @@ class SkywarnBulletins:
             return {"status": "unconfigured"}
         with self.lock:
             if zones != self.zones or time.monotonic() - self.checked_at >= 60:
-                try:
-                    self.result = {"status": "online", "alerts": self.fetch(zones)}
-                except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                    self.result = {"status": "unavailable"}
+                self.result = self.fetch(zones)
                 self.zones = zones
                 self.checked_at = time.monotonic()
             return self.result
 
     @staticmethod
-    def fetch(zones):
-        request = Request("https://api.weather.gov/alerts/active?zone=" + ",".join(zones),
+    def fetch_zone(zone):
+        request = Request("https://api.weather.gov/alerts/active?zone=" + zone,
                           headers={"User-Agent": "Crusader Comm/Link Dashboard",
                                    "Accept": "application/geo+json"})
         limit = 8 * 1024 * 1024
-        with urlopen(request, timeout=8) as response:
-            raw = response.read(limit + 1)
-        if len(raw) > limit:
-            raise ValueError("NWS response exceeds size limit")
+        try:
+            with urlopen(request, timeout=8) as response:
+                raw = response.read(limit + 1)
+            if len(raw) > limit:
+                raise ValueError("NWS response exceeds size limit")
+            return {p["id"]: p for feature in json.loads(raw)["features"]
+                    if (p := feature["properties"]).get("status") == "Actual"}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    @classmethod
+    def fetch(cls, zones):
         alerts = {}
-        for feature in json.loads(raw)["features"]:
-            properties = feature["properties"]
-            if properties.get("status") != "Actual":
-                continue
-            codes = set((properties.get("geocode") or {}).get("UGC") or [])
-            codes.update(url.rsplit("/", 1)[-1] for url in properties.get("affectedZones") or [])
-            matched = codes.intersection(zones)
-            if matched:
-                identifier = properties["id"]
-                alert = alerts.setdefault(identifier, {
-                    key: properties.get(key) for key in (
-                        "event", "headline", "senderName", "onset", "effective", "ends",
-                        "expires", "description", "instruction"
-                    )
-                })
-                alert["zones"] = sorted(matched.union(alert.get("zones", [])))
-        return list(alerts.values())
+        failed_zones = []
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for zone, bulletins in zip(zones, pool.map(cls.fetch_zone, zones)):
+                if bulletins is None:
+                    failed_zones.append(zone)
+                    continue
+                # NWS can return a county match for a bulletin issued under forecast-zone UGCs.
+                for identifier, properties in bulletins.items():
+                    alert = alerts.setdefault(identifier, {
+                        key: properties.get(key) for key in (
+                            "event", "headline", "senderName", "onset", "effective", "ends",
+                            "expires", "description", "instruction"
+                        )
+                    })
+                    alert.setdefault("zones", []).append(zone)
+        if len(failed_zones) == len(zones):
+            return {"status": "unavailable"}
+        return {"status": "partial" if failed_zones else "online",
+                "alerts": list(alerts.values()), "failedZones": failed_zones}
 
 
 def parse_links(output):

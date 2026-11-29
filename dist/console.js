@@ -846,6 +846,7 @@ async function refreshSkyBulletins() {
     disabled:'SkywarnPlus is disabled.',
     unconfigured:'No NWS county or zone codes are configured in SkywarnPlus.',
     unavailable:'NWS bulletins are temporarily unavailable.',
+    partial:'NWS bulletins could not be checked for ' + (result.failedZones ?? []).join(', ') + '.',
     online:alerts.length ? '' : 'NWS has no active bulletins for the configured counties or zones.'
   }[result.status];
   byId('skyBulletinList').replaceChildren(...alerts.map(alert => {
