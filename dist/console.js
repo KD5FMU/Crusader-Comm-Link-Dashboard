@@ -699,10 +699,26 @@ const tickerViewport = byId('tickerViewport');
 let tickerHovered = false;
 let tickerFocused = false;
 
+function panelPopoutUrl(panel) {
+  const url = new URL(location.href);
+  url.searchParams.delete('configure');
+  url.searchParams.set('panel',panel);
+  return url;
+}
+
+function openPanelPopout(panel) {
+  const url = panelPopoutUrl(panel);
+  const popup = window.open(url,'crusader-' + panel,'popup,width=920,height=670');
+  if (popup) popup.focus();
+  else location.assign(url);
+}
+
 function applyTickerItem(element, item) {
   const text = typeof item === 'string' ? item : item?.text ?? '';
   let destination;
-  if (item?.url) {
+  if (item?.panel) {
+    destination = panelPopoutUrl(item.panel);
+  } else if (item?.url) {
     try {
       const url = new URL(item.url,location.href);
       if (['http:','https:'].includes(url.protocol) && !url.username && !url.password) destination = url;
@@ -711,6 +727,7 @@ function applyTickerItem(element, item) {
   if (destination) {
     const link = document.createElement('a');
     link.className = 'ticker-headline';
+    if (item.panel) link.dataset.tickerPanel = item.panel;
     link.href = destination;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
@@ -725,6 +742,14 @@ function refreshTickerInteraction() {
   syncTickerPlayback();
 }
 
+// Delegate clicks so the scrolling ticker's cloned links open the same pop-out.
+tickerViewport.addEventListener('click',event => {
+  const link = event.target.closest('a[data-ticker-panel]');
+  if (!link || event.defaultPrevented || event.button !== 0 ||
+      event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  openPanelPopout(link.dataset.tickerPanel);
+});
 tickerViewport.addEventListener('mouseenter',() => {
   tickerHovered = true;
   syncTickerPlayback();
@@ -751,7 +776,7 @@ function renderTicker() {
   const events = state.tickerNodes && !liveMode ? state.linkEvents.map(event => event + ' · Demo') : [];
   const liveItems = liveMode && state.tickerNodes ? (liveSnapshot.links ?? []).map(link => 'Node ' + link.node + ' · ' + link.status.toLowerCase()) : [];
   const stationAlerts = liveMode && state.tickerAlerts && sky.status === 'active'
-    ? (sky.alerts ?? '').split('\n').filter(Boolean).map(alert => ({text:alert + ' · SkywarnPlus',url:'?live=1&panel=skywarn',breaking:true})) : [];
+    ? (sky.alerts ?? '').split('\n').filter(Boolean).map(alert => ({text:alert + ' · SkywarnPlus',panel:'skywarn',breaking:true})) : [];
   const items = [...stationAlerts,...newsEntries.filter(item => item.breaking),...events,...nodeItems,...liveItems,...watchEntries,...newsEntries.filter(item => !item.breaking)];
   if (!items.length) items.push(liveMode && state.tickerNodes ? (liveSnapshot.status === 'online' ? 'No direct links' : 'Local node status unavailable') : state.watchPlaces ? 'No updates available' : 'Add weather locations in Settings');
   const signature = JSON.stringify([items,state.tickerSpeed,state.tickerDisplay,reducedMotion.matches]);
@@ -1482,14 +1507,7 @@ byId('connect').onsubmit = event => {
   byId('feedback').textContent = 'Connected ' + stations[id].call + '.';
 };
 document.querySelectorAll('[data-pop]').forEach(button => {
-  button.onclick = () => {
-    const url = new URL(location.href);
-    url.searchParams.delete('configure');
-    url.searchParams.set('panel',button.dataset.pop);
-    const popup = window.open(url,'crusader-' + button.dataset.pop,'popup,width=920,height=670');
-    if (popup) popup.focus();
-    else location.assign(url);
-  };
+  button.onclick = () => openPanelPopout(button.dataset.pop);
 });
 function enablePanelDragging() {
   const layout = byId('layout');
