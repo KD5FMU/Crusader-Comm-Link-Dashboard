@@ -253,7 +253,8 @@ body.landing-visible{min-height:100vh;background-image:linear-gradient(#07101b70
 
 #dashboardFooter{margin-top:1.5rem;padding-top:1rem;border-top:1px solid var(--border);text-align:center}
 #stationShortcuts{display:flex;justify-content:center;flex-wrap:wrap;gap:.5rem}
-#dashboardFooter .coffee-link{display:inline-flex;align-items:center;gap:.45rem;min-height:44px;margin-top:1rem;padding:.5rem .85rem;border:1px solid #211b10;border-radius:8px;background:#ffdd00;color:#211b10;font-weight:700;text-decoration:none}
+#dashboardFooter .coffee-caption{margin:1rem 0 .4rem}
+#dashboardFooter .coffee-link{display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:.5rem .85rem;border:1px solid #211b10;border-radius:8px;background:#ffdd00;color:#211b10;font-weight:700;text-decoration:none}
 #dashboardFooter .coffee-link span{font-size:1.2em}
 #dashboardFooter .coffee-link:hover{background:#ffe85c}
 #dashboardFooter .coffee-link:focus-visible{outline:2px solid var(--text);outline-offset:3px}
