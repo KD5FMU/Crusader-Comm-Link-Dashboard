@@ -14,6 +14,7 @@ import hmac
 from threading import Lock
 import socket
 import json
+import math
 import re
 import time
 import subprocess
@@ -25,6 +26,7 @@ from os import fstat
 from pathlib import Path
 from stat import S_ISREG
 from tempfile import NamedTemporaryFile
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urljoin, urlsplit
 from urllib.request import urlopen
 from xml.etree import ElementTree
@@ -583,6 +585,61 @@ def link_modes(lines):
             for item in line.partition(":")[2].replace(",", " ").split() if len(item) > 1 and item[0] in modes}
 
 
+class AircraftFeed:
+    def __init__(self):
+        self.lock = Lock()
+        self.next_fetch = 0
+        self.area = None
+        self.aircraft = None
+
+    def nearby(self, query):
+        try:
+            params = parse_qs(query)
+            lat, lon = (float(params[key][0]) for key in ("lat", "lon"))
+            radius = int(params["radius"][0])
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 1 <= radius <= 250):
+                raise ValueError
+        except (KeyError, ValueError):
+            return {"message":"Invalid aircraft search area."}, 400
+
+        area = f"{lat:.3f}/{lon:.3f}/{radius}"
+        with self.lock:
+            now = time.monotonic()
+            if now < self.next_fetch:
+                if self.area == area and self.aircraft is not None:
+                    return {"ac":self.aircraft}, 200
+                return {"message":"Waiting for the next adsb.lol refresh.",
+                        "retryAfter":math.ceil(self.next_fetch - now)}, 429
+
+            self.next_fetch = now + 60
+            self.area = None
+            self.aircraft = None
+            try:
+                with urlopen("https://api.adsb.lol/v2/point/" + area, timeout=5) as response:
+                    raw = response.read(2_000_001)
+                if len(raw) > 2_000_000:
+                    raise ValueError
+                aircraft = json.loads(raw)["ac"]
+                if not isinstance(aircraft, list):
+                    raise ValueError
+            except HTTPError as error:
+                if error.code == 429:
+                    retry = error.headers.get("Retry-After", "")
+                    seconds = int(retry) if re.fullmatch(r"[0-9]{1,6}", retry) else 900
+                    self.next_fetch = time.monotonic() + max(60, seconds)
+                    return {"message":"adsb.lol request limit reached.",
+                            "retryAfter":max(60, seconds)}, 429
+                return {"message":"adsb.lol feed unavailable."}, 502
+            except (OSError, ValueError, KeyError, TypeError):
+                return {"message":"adsb.lol feed unavailable."}, 502
+
+            fields = ("lat", "lon", "flight", "hex", "track", "alt_baro")
+            self.aircraft = [{key:plane[key] for key in fields if key in plane}
+                             for plane in aircraft if isinstance(plane, dict)]
+            self.area = area
+            return {"ac":self.aircraft}, 200
+
+
 class ConsoleHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, options, **kwargs):
         self.options = options
@@ -678,6 +735,10 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/users":
             self.send_json({"users":self.options.accounts.users()} if account["role"] == "Administrator" else {"message":"Administrator access required."}, 200 if account["role"] == "Administrator" else 403)
+            return
+        if path == "/api/aircraft":
+            payload, status = self.options.aircraft_feed.nearby(url.query)
+            self.send_json(payload, status)
             return
         if path == "/api/news":
             source = parse_qs(url.query).get("source", ["abc"])[0]
@@ -1025,6 +1086,7 @@ def main():
         return
     options.station_directory = StationDirectory()
     options.news_feeds = NewsFeeds()
+    options.aircraft_feed = AircraftFeed()
     options.control_lock = Lock()
     handler = partial(ConsoleHandler, options=options, directory=Path(__file__).resolve().parent / "dist")
     try:

@@ -1268,9 +1268,13 @@ function enableWeatherOverlays() {
 
 function enableAircraftOverlay() {
   const toggle = byId('mapAircraft');
+  if (!liveMode) {
+    toggle.closest('label').hidden = true;
+    return;
+  }
   const status = byId('mapAircraftStatus');
   const layer = L.layerGroup().addTo(linkMap);
-  const attribution = '<a href="https://airplanes.live/" target="_blank" rel="noopener">Airplanes.live</a>';
+  const attribution = '<a href="https://www.adsb.lol/" target="_blank" rel="noopener">adsb.lol</a>';
   let generation = 0;
   let pending = false;
   let nextFetch = 0;
@@ -1279,14 +1283,24 @@ function enableAircraftOverlay() {
     if (!toggle.checked || document.hidden || linkMap.getContainer().closest('[hidden]') ||
         pending || Date.now() < nextFetch) return;
     pending = true;
-    nextFetch = Date.now() + 15000;
+    nextFetch = Date.now() + 60000;
     const request = generation;
     const center = linkMap.wrapLatLng(linkMap.getCenter());
-    const radius = Math.max(1,Math.min(250,Math.ceil(linkMap.distance(center,linkMap.getBounds().getNorthEast()) / 1852)));
+    const radius = Math.max(1,Math.min(250,Math.ceil(linkMap.distance(linkMap.getCenter(),linkMap.getBounds().getNorthEast()) / 1852)));
     try {
-      const url = 'https://api.airplanes.live/v2/point/' +
-        [center.lat.toFixed(3),center.lng.toFixed(3),radius].join('/');
-      const {ac} = await fetchJson(url);
+      const query = new URLSearchParams({lat:center.lat.toFixed(3),lon:center.lng.toFixed(3),radius});
+      const response = await fetch('api/aircraft?' + query,{signal:AbortSignal.timeout(12000)});
+      if (request !== generation) return;
+      if (response.status === 429) {
+        const {message,retryAfter} = await response.json();
+        if (request !== generation) return;
+        nextFetch = Date.now() + 1000 * Math.max(1,retryAfter || 60);
+        layer.clearLayers();
+        status.textContent = message;
+        return;
+      }
+      if (!response.ok) throw new Error('Feed unavailable');
+      const {ac} = await response.json();
       if (request !== generation) return;
       if (!Array.isArray(ac)) throw new Error('Invalid aircraft feed');
       layer.clearLayers();
@@ -1321,7 +1335,7 @@ function enableAircraftOverlay() {
     } catch {
       if (request !== generation) return;
       layer.clearLayers();
-      status.textContent = 'Airplanes.live feed unavailable';
+      status.textContent = 'adsb.lol feed unavailable';
     } finally {
       pending = false;
     }
