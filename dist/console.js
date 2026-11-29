@@ -1352,6 +1352,21 @@ linkMap.on('move zoom resize',queueMapLabels);
 document.fonts?.ready.then(queueMapLabels);
 loadBoundaries();
 byId('theme').onclick = () => update({theme:state.theme === 'night' ? 'day' : 'night'});
+const fullscreen = byId('fullscreen');
+if (document.fullscreenEnabled && document.documentElement.requestFullscreen && document.exitFullscreen) {
+  fullscreen.hidden = false;
+  document.addEventListener('fullscreenchange', () => {
+    fullscreen.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+  });
+  fullscreen.onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      byId('layoutStatus').textContent = 'The browser could not change full screen mode.';
+    }
+  };
+}
 function showConfiguration(focus = false) {
   if (liveMode && !account) return;
   const section = new URLSearchParams(location.search).get('configure');

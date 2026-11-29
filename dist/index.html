@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="console.css?v=aircraft-overlay">
 <script>if (new URLSearchParams(location.search).get("live") === "1") document.documentElement.classList.add("session-pending");</script>
 <script defer src="leaflet.js"></script>
-<script defer src="console.js?v=remote-access"></script>
+<script defer src="console.js?v=fullscreen"></script>
 </head>
 <body>
 <section id="landing" class="landing panel" hidden>
@@ -26,7 +26,7 @@
 </section>
 <header class="mast">
 <div class="brand"><span class="insignia"><span id="brandGlyph" aria-hidden="true">◈</span><img id="brandLogo" alt="Station logo" hidden></span><div><strong>CRUSADER</strong><small>COMM/LINK / ASL3</small></div></div>
-<div class="utilities"><span class="demo"><i></i> HOSTED DEMO</span><a id="openLocal" class="local-shortcut" href="http://127.0.0.1:8877/?live=1" target="_blank" rel="noopener">Open local dashboard</a><button id="theme">☀ Day mode</button><button id="openTools" hidden>Station tools</button><button id="openCaller">Live Caller ↗</button><button id="customize">Configuration</button><button id="administration" hidden>Administration</button><button id="signOut" hidden>Sign out</button></div>
+<div class="utilities"><span class="demo"><i></i> HOSTED DEMO</span><a id="openLocal" class="local-shortcut" href="http://127.0.0.1:8877/?live=1" target="_blank" rel="noopener">Open local dashboard</a><button id="theme">☀ Day mode</button><button id="fullscreen" type="button" hidden>Full screen</button><button id="openTools" hidden>Station tools</button><button id="openCaller">Live Caller ↗</button><button id="customize">Configuration</button><button id="administration" hidden>Administration</button><button id="signOut" hidden>Sign out</button></div>
 </header>
 <main id="dashboard">
 <div class="intro">
