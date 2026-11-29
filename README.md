@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.21 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.22 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -45,6 +45,22 @@ The wizard uses Tailscale Serve on HTTPS port 8443 and prints your remote bookma
 
 Under **Station tools → Private remote access**, a Crusader Administrator can turn dashboard access over Tailscale off or back on. This blocks Crusader at its remote address while keeping the private Serve listener and the node’s Tailscale connection running. If you turn it off remotely, use the LAN dashboard to re-enable it. To remove the Serve route itself, if port 8443 is still reserved for Crusader, run `sudo tailscale serve --https=8443 off` on the node.
 
+### Optional remote access with Twingate
+
+Twingate Starter can provide private remote browser access for up to five users. Deploy a [Twingate Connector](https://www.twingate.com/docs/connectors) on the node’s LAN and install the Twingate client on each remote device. Create and manage the account and Connector in the Twingate Admin Console.
+
+On the ASL node, opt in when prompted during first installation, or update Crusader and run:
+
+```bash
+bash install.sh --twingate
+```
+
+Supply the node’s fixed LAN IPv4 address, the Connector’s source IPv4 address as seen by the node, and a DNS hostname with a browser-trusted certificate for that name. The Crusader service account must be able to read the PEM certificate chain and private key. Keep the key private and restart Crusader after renewing the certificate.
+
+In Twingate, create a Resource for the node’s LAN IP and use the certificate hostname as its [Resource alias](https://www.twingate.com/docs/resource-aliases). [Restrict access](https://www.twingate.com/docs/resources) to TCP 8444 and grant it to the intended users. On a remote device with Twingate connected, open the HTTPS bookmark printed by the installer and sign in to Crusader. The listener serves only Crusader and accepts connections from the configured Connector IP. A node firewall, if configured, must allow that source to reach TCP 8444. Leave router port forwarding off.
+
+To revoke remote access, remove the access grant in Twingate. To remove the listener, delete `twingate.json` from the Crusader data directory and restart `crusader.service`. The existing LAN and Tailscale routes use separate listeners.
+
 ### Manual network setup
 
 The browser setup uses an existing Apache HTTPS site and its certificate. If the node lacks an HTTPS site, configure one with a certificate valid for the node’s hostname, then rerun `bash install.sh`. For a custom HTTPS hostname or network range, you can also run the helper directly on the node.
@@ -68,7 +84,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.21 &&
+git checkout v0.1.0-beta.22 &&
 bash install.sh
 ```
 

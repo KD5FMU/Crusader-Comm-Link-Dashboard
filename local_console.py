@@ -12,8 +12,10 @@ from os import cpu_count, environ, fchmod, fsync, geteuid, replace
 import html
 import getpass
 import hmac
-from threading import Lock
+from threading import Lock, Thread
 import socket
+import ssl
+from ipaddress import IPv4Address, IPv4Network
 import json
 import math
 import re
@@ -28,7 +30,7 @@ from pathlib import Path
 from stat import S_ISREG
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
@@ -750,12 +752,59 @@ def station_shortcuts(https_origin):
     return shortcuts
 
 
+TWINGATE_PORT = 8444
+
+
+class TwingateServer(ThreadingHTTPServer):
+    def __init__(self, settings, handler, *, listen=True):
+        host = settings["hostname"].lower()
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", host) or host.endswith(".local"):
+            raise ValueError("Use a DNS hostname matching your HTTPS certificate, outside .local.")
+        bind = IPv4Address(settings["bind"])
+        connector = IPv4Address(settings["connector"])
+        lan_networks = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+        for address in (bind, connector):
+            if not any(address in network for network in lan_networks):
+                raise ValueError("Use private LAN IPv4 addresses for the node and Connector.")
+        self.origin = f"https://{host}:{TWINGATE_PORT}"
+        self.connector = str(connector)
+        self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.tls.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.tls.load_cert_chain(settings["certificate"], settings["key"], password=lambda: "")
+        super().__init__((str(bind), TWINGATE_PORT), handler, bind_and_activate=listen)
+
+    def verify_request(self, request, client_address):
+        return client_address[0] == self.connector
+
+    def finish_request(self, request, client_address):
+        request.settimeout(10)
+        try:
+            connection = self.tls.wrap_socket(request, server_side=True)
+        except OSError:
+            return
+        with connection:
+            super().finish_request(connection, client_address)
+
+
 class ConsoleHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, options, **kwargs):
         self.options = options
         super().__init__(*args, **kwargs)
 
     def prepare_route(self):
+        if isinstance(self.server, TwingateServer):
+            self.route_origin = self.server.origin
+            self.mount = "/crusader"
+            if (self.headers.get("Host", "").lower() != self.route_origin.removeprefix("https://")
+                    or not self.path.startswith(self.mount + "/")):
+                return False
+            self.path = self.path[len(self.mount):]
+            # Keep traversal and directory listings outside the remote surface.
+            path = urlsplit(self.path).path
+            segments = unquote(path).split("/")
+            return not any(part in {".", ".."} for part in segments) and (
+                path == "/" or path.startswith("/api/") or Path(self.translate_path(path)).is_file()
+            )
         self.mount = ""
         self.route_origin = self.options.https_origin
         forwarded_host = self.headers.get("X-Forwarded-Host", "")
@@ -1213,12 +1262,26 @@ def main():
         if error.errno == errno.EADDRINUSE:
             parser.exit(1, f"Port {options.port} is already in use. Stop the earlier Crusader server before restarting.\n")
         raise
+    remote = None
+    twingate_config = data / "twingate.json"
+    if options.node and twingate_config.is_file():
+        try:
+            remote = TwingateServer(json.loads(twingate_config.read_text(encoding="utf-8")), handler)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            print(f"Crusader Twingate listener unavailable: {error}", flush=True)
+        else:
+            Thread(target=remote.serve_forever, daemon=True).start()
+            print(f"Crusader Twingate listener ready at {remote.origin}/crusader/?live=1", flush=True)
     with server:
         print(f"Crusader Comm/Link is listening on 127.0.0.1:{options.port}. Press Ctrl+C to stop.", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             print("Crusader Comm/Link stopped.", flush=True)
+        finally:
+            if remote:
+                remote.shutdown()
+                remote.server_close()
 
 
 if __name__ == "__main__":
