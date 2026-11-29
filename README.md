@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.14 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.15 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -66,7 +66,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.14 &&
+git checkout v0.1.0-beta.15 &&
 bash install.sh
 ```
 
@@ -114,7 +114,7 @@ Administrators manage users, branding, and local station tools. Sysops can opera
 
 The default header logo ships with the dashboard. Administrators can upload a replacement under **Administration** or restore the bundled artwork. Configure map locations, layouts, and ticker preferences from **Configuration**.
 
-SkywarnPlus uses the standard config at `/usr/local/bin/SkywarnPlus/config.yaml` unless overridden during setup. It reads the saved alert state or the legacy report at `/tmp/AUTOSKY/warnings.txt`. Enable weather alerts in ticker settings to include local warnings.
+SkywarnPlus uses the standard config at `/usr/local/bin/SkywarnPlus/config.yaml` unless overridden during setup. It reads the saved alert state or the legacy report at `/tmp/AUTOSKY/warnings.txt`. Enable weather alerts in ticker settings to include local warnings. Open a SkywarnPlus ticker alert or use the SkywarnPlus tile’s **Pop out** button to read the full active National Weather Service bulletins for the counties or zones in `Alerting.CountyCodes`. The pop-out shows the original NWS description and instructions, which may also mention other areas covered by the bulletin.
 
 ## Live Caller country flags
 

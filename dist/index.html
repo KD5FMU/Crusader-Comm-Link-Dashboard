@@ -6,10 +6,10 @@
 <meta name="description" content="An interactive AllStarLink 3 station console prototype.">
 <title>Crusader Comm/Link</title>
 <link rel="stylesheet" href="leaflet.css">
-<link rel="stylesheet" href="console.css?v=aircraft-overlay">
+<link rel="stylesheet" href="console.css?v=skywarn-bulletins">
 <script>if (new URLSearchParams(location.search).get("live") === "1") document.documentElement.classList.add("session-pending");</script>
 <script defer src="leaflet.js"></script>
-<script defer src="console.js?v=adsb-lol"></script>
+<script defer src="console.js?v=skywarn-bulletins"></script>
 </head>
 <body>
 <section id="landing" class="landing panel" hidden>
@@ -91,7 +91,7 @@
 </section>
 <section class="panel" data-module="skywarn" aria-label="SkywarnPlus">
 <header class="panel-head"><div><p class="eyebrow">LOCAL ALERT STATUS</p><h2>SkywarnPlus</h2></div><div class="panel-actions"><button class="pop-button" data-pop="skywarn">Pop out</button></div></header>
-<div class="alert-body"><strong id="skyState">Checking integration…</strong><p id="skyDetail"></p><pre id="skyAlerts" hidden></pre></div>
+<div class="alert-body"><strong id="skyState">Checking integration…</strong><p id="skyDetail"></p><pre id="skyAlerts" hidden></pre><section id="skyBulletins" aria-labelledby="skyBulletinsTitle" hidden><h3 id="skyBulletinsTitle">National Weather Service bulletins</h3><p id="skyBulletinStatus" role="status"></p><div id="skyBulletinList"></div></section></div>
 </section>
 </div>
 </main>

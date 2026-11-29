@@ -28,7 +28,7 @@ from stat import S_ISREG
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urljoin, urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 import yaml
@@ -104,6 +104,69 @@ def skywarn_report_status(warnings, max_age):
     alerts = html.unescape(re.sub(r"<br\s*/?>", "\n", report, flags=re.IGNORECASE)).strip()
     timestamp = datetime.fromtimestamp(modified, timezone.utc).isoformat(timespec="seconds")
     return dict(status="active" if alerts else "clear", alerts=alerts, updatedAt=timestamp)
+
+
+class SkywarnBulletins:
+    def __init__(self, config):
+        self.config = config or SKYWARN_CONFIG
+        self.lock = Lock()
+        self.zones = ()
+        self.checked_at = float("-inf")
+        self.result = {}
+
+    def active(self):
+        try:
+            settings = yaml.safe_load(self.config.read_text(encoding="utf-8"))
+            if settings["SKYWARNPLUS"]["Enable"] is not True:
+                return {"status": "disabled"}
+            counties = settings.get("Alerting", {}).get("CountyCodes") or []
+            if not isinstance(counties, list):
+                raise ValueError("Expected a list of county codes")
+            zones = tuple(sorted({code.strip().upper() for code in counties
+                                  if isinstance(code, str)
+                                  and re.fullmatch(r"[A-Z]{2}[CZ][0-9]{3}", code.strip(), re.I)}))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+            return {"status": "unavailable"}
+        if not zones:
+            return {"status": "unconfigured"}
+        with self.lock:
+            if zones != self.zones or time.monotonic() - self.checked_at >= 60:
+                try:
+                    self.result = {"status": "online", "alerts": self.fetch(zones)}
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    self.result = {"status": "unavailable"}
+                self.zones = zones
+                self.checked_at = time.monotonic()
+            return self.result
+
+    @staticmethod
+    def fetch(zones):
+        request = Request("https://api.weather.gov/alerts/active?zone=" + ",".join(zones),
+                          headers={"User-Agent": "Crusader Comm/Link Dashboard",
+                                   "Accept": "application/geo+json"})
+        limit = 8 * 1024 * 1024
+        with urlopen(request, timeout=8) as response:
+            raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("NWS response exceeds size limit")
+        alerts = {}
+        for feature in json.loads(raw)["features"]:
+            properties = feature["properties"]
+            if properties.get("status") != "Actual":
+                continue
+            codes = set((properties.get("geocode") or {}).get("UGC") or [])
+            codes.update(url.rsplit("/", 1)[-1] for url in properties.get("affectedZones") or [])
+            matched = codes.intersection(zones)
+            if matched:
+                identifier = properties["id"]
+                alert = alerts.setdefault(identifier, {
+                    key: properties.get(key) for key in (
+                        "event", "headline", "senderName", "onset", "effective", "ends",
+                        "expires", "description", "instruction"
+                    )
+                })
+                alert["zones"] = sorted(matched.union(alert.get("zones", [])))
+        return list(alerts.values())
 
 
 def parse_links(output):
@@ -825,6 +888,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                     result.update(radio_keying(self.options.node, self.options.ami_user, self.options.ami_secret))
                 except (OSError, ValueError):
                     pass
+        elif path == "/api/skywarn-bulletins":
+            result = self.options.skywarn_bulletins.active()
         elif path == "/api/skywarn":
             result = skywarn_status(self.options.config, self.options.warnings, self.options.max_age)
         else:
@@ -1087,6 +1152,7 @@ def main():
     options.station_directory = StationDirectory()
     options.news_feeds = NewsFeeds()
     options.aircraft_feed = AircraftFeed()
+    options.skywarn_bulletins = SkywarnBulletins(options.config)
     options.control_lock = Lock()
     handler = partial(ConsoleHandler, options=options, directory=Path(__file__).resolve().parent / "dist")
     try:

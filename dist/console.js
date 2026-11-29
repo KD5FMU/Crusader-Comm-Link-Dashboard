@@ -832,6 +832,46 @@ async function refreshSkywarn() {
   renderSkywarn();
   renderTicker();
 }
+let lastSkyBulletins;
+async function refreshSkyBulletins() {
+  byId('skyBulletins').hidden = false;
+  let result;
+  try { result = await fetchJson('api/skywarn-bulletins'); }
+  catch { result = {status:'unavailable'}; }
+  const snapshot = JSON.stringify(result);
+  if (snapshot === lastSkyBulletins) return;
+  lastSkyBulletins = snapshot;
+  const alerts = result.alerts ?? [];
+  byId('skyBulletinStatus').textContent = {
+    disabled:'SkywarnPlus is disabled.',
+    unconfigured:'No NWS county or zone codes are configured in SkywarnPlus.',
+    unavailable:'NWS bulletins are temporarily unavailable.',
+    online:alerts.length ? '' : 'NWS has no active bulletins for the configured counties or zones.'
+  }[result.status];
+  byId('skyBulletinList').replaceChildren(...alerts.map(alert => {
+    const article = document.createElement('article');
+    const append = (tag, text, className) => {
+      if (!text) return;
+      const element = document.createElement(tag);
+      element.textContent = text;
+      if (className) element.className = className;
+      article.append(element);
+    };
+    append('h4', alert.headline || alert.event);
+    append('p', [alert.senderName, 'Configured areas: ' + alert.zones.join(', ')].filter(Boolean).join(' · '));
+    for (const [label, value] of [['Starts', alert.onset || alert.effective],
+                                  alert.ends ? ['Ends', alert.ends] : ['Bulletin expires', alert.expires]]) {
+      if (value) append('p', label + ': ' + new Date(value).toLocaleString());
+    }
+    append('p', alert.description, 'sky-bulletin-text');
+    if (alert.instruction) {
+      append('h5', 'Instructions');
+      append('p', alert.instruction, 'sky-bulletin-text');
+    }
+    return article;
+  }));
+}
+
 function renderSkywarn() {
   byId('skyState').textContent = {
     unavailable:'Status unavailable', missing:'Installation not detected', disabled:'Disabled',
@@ -2390,6 +2430,11 @@ async function startLive() {
   refreshActivity();
   refreshSkywarn();
   setInterval(refreshSkywarn,30000);
+  if (detached === 'skywarn') {
+    byId('skyBulletinStatus').textContent = 'Loading NWS bulletins…';
+    refreshSkyBulletins();
+    setInterval(refreshSkyBulletins,60000);
+  }
   setInterval(() => { refreshWatchWeather(true); refreshLocalWeather(true); },300000);
   setInterval(() => refreshNews(true),180000);
 }
