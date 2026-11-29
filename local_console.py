@@ -39,7 +39,25 @@ SKYWARN_CONFIG = Path("/usr/local/bin/SkywarnPlus/config.yaml")
 SKYWARN_REPORT = Path("/tmp/AUTOSKY/warnings.txt")
 
 
-def skywarn_saved_alerts(path):
+def skywarn_county_names(config):
+    # SkywarnPlus ships this table alongside its configuration.
+    for folder in (config.resolve().parent, SKYWARN_CONFIG.parent):
+        try:
+            contents = (folder / "CountyCodes.md").read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        names = {}
+        for line in contents.splitlines():
+            match = re.fullmatch(r"\|\s*([^|]+?)\s*\|\s*([A-Z]{2}[CZ][0-9]{3})\s*\|\s*", line)
+            if match:
+                name, code = match.groups()
+                names[code] = name
+        if names:
+            return names
+    return {}
+
+
+def skywarn_saved_alerts(path, county_names):
     with path.open(encoding="utf-8") as stream:
         modified = fstat(stream.fileno()).st_mtime_ns
         raw = stream.read(4 * 1024 * 1024 + 1)
@@ -53,8 +71,9 @@ def skywarn_saved_alerts(path):
         if active:
             test = all(county.get("description") == "This alert was manually injected as a test."
                        for county in active)
-            codes = ", ".join(sorted({county["county_code"] for county in active}))
-            alerts.append(f"{'TEST · ' if test else ''}{title} [{codes}]")
+            codes = sorted({county["county_code"] for county in active})
+            areas = ", ".join(county_names.get(code, code) for code in codes)
+            alerts.append(f"{'TEST · ' if test else ''}{title} [{areas}]")
     timestamp = datetime.fromtimestamp(modified / 1e9, timezone.utc).isoformat(timespec="seconds")
     return dict(status="active" if alerts else "clear", alerts="\n".join(alerts),
                 updatedAt=timestamp, source="state")
@@ -76,7 +95,7 @@ def skywarn_status(config, warnings, max_age):
     if warnings is None:
         try:
             state_dir = Path(settings.get("DEV", {}).get("TmpDir", "/tmp/SkywarnPlus"))
-            state = skywarn_saved_alerts(state_dir / "data.json")
+            state = skywarn_saved_alerts(state_dir / "data.json", skywarn_county_names(config))
         except FileNotFoundError:
             warnings = SKYWARN_REPORT
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
