@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.22 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.23 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -49,7 +49,7 @@ Under **Station tools → Private remote access**, a Crusader Administrator can 
 
 Twingate Starter can provide private remote browser access for up to five users. Deploy a [Twingate Connector](https://www.twingate.com/docs/connectors) on the node’s LAN and install the Twingate client on each remote device. Create and manage the account and Connector in the Twingate Admin Console.
 
-On the ASL node, opt in when prompted during first installation, or update Crusader and run:
+During first installation, press **Enter** at the Twingate prompt to skip it. Crusader works without Twingate. If you already have a Connector, choose **Yes** to set it up, or run this later on the ASL node:
 
 ```bash
 bash install.sh --twingate
@@ -84,7 +84,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.22 &&
+git checkout v0.1.0-beta.23 &&
 bash install.sh
 ```
 

@@ -228,7 +228,11 @@ if [[ -t 0 && ! -s "$install_dir/tailscale-origin" ]]; then
   fi
 fi
 if [[ -t 0 && ! -s "$install_dir/twingate.json" ]]; then
-  ask 'Set up a dedicated HTTPS listener for an existing Twingate Connector? (y/N)' N
+  printf '\n%s\n' \
+    'Optional: Twingate provides private access to Crusader from outside your LAN.' \
+    'Crusader works without Twingate. Press Enter to skip, or choose Yes if you already have a Twingate Connector.' \
+    'You can set this up later with bash install.sh --twingate.'
+  ask 'Enable optional Twingate remote access? (y/N)' N
   if [[ "${answer,,}" == y || "${answer,,}" == yes ]]; then
     bash "$source_dir/install-twingate.sh"
   fi
