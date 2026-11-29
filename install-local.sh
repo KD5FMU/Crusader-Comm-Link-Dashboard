@@ -9,7 +9,7 @@ if ! command -v python3 >/dev/null || ! python3 -c 'import yaml' 2>/dev/null; th
   echo 'Python 3 and python3-yaml are required. On Debian, install python3-yaml with apt.' >&2
   exit 1
 fi
-if [[ ! -f "$source_dir/local_console.py" || ! -f "$source_dir/dist/index.html" || ! -f "$source_dir/crusader-launch" ]]; then
+if [[ ! -f "$source_dir/local_console.py" || ! -f "$source_dir/dist/index.html" || ! -f "$source_dir/crusader-launch" || ! -f "$source_dir/VERSION" ]]; then
   echo 'This is an incomplete Crusader bundle.' >&2
   exit 1
 fi
@@ -38,7 +38,7 @@ mkdir -p -- "$install_dir/releases"
 release=$(mktemp -d "$install_dir/releases/release.XXXXXX")
 staging=$(mktemp -d "$install_dir/update.XXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
-cp -R -- "$source_dir/local_console.py" "$source_dir/dist" "$release/"
+cp -R -- "$source_dir/local_console.py" "$source_dir/VERSION" "$source_dir/dist" "$release/"
 python3 "$release/local_console.py" --help >/dev/null
 install -m 700 -- "$source_dir/crusader-launch" "$staging/crusader"
 if (( ${#args[@]} )); then

@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.16 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.17 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -28,6 +28,8 @@ If you already cloned the repository, use the update commands below.
 Copy the address printed at the end of setup into a browser on another computer on the same network. For example, use `https://node576332.local/crusader/?live=1`. Sign in with the Crusader administrator account you created. If your browser warns about the HTTPS certificate, verify and trust the node’s certificate before signing in.
 
 Crusader runs as a background service and starts again after a node reboot. You can close the installation terminal and bookmark the dashboard address.
+
+The live dashboard footer links to the control node’s ASL Cockpit and ASL Web UI, plus Supermon and DVSwitch when their dashboards are installed in standard locations. These links use the node’s LAN address, including when Crusader itself is opened through Tailscale. The footer also shows the installed Crusader version and links to Buy Me a Coffee to support the Ham Radio Crusader YouTube channel.
 
 ### Optional remote access with Tailscale
 
@@ -66,7 +68,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.16 &&
+git checkout v0.1.0-beta.17 &&
 bash install.sh
 ```
 

@@ -711,6 +711,26 @@ class AircraftFeed:
             return {"ac":self.aircraft}, 200
 
 
+def station_shortcuts(https_origin):
+    if not https_origin:
+        host = socket.gethostname()
+        if not re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*", host):
+            return []
+        https_origin = "https://" + (host if "." in host else host + ".local")
+    shortcuts = [
+        {"label": "ASL Cockpit", "url": https_origin + ":9090/"},
+        {"label": "ASL Web UI", "url": https_origin + "/asl-web-ui/"},
+    ]
+    optional = [
+        ("Supermon", "/supermon/", ("/var/www/html/supermon/index.php", "/usr/share/supermon/index.php")),
+        ("DVSwitch", "/dvswitch/", ("/usr/share/dvswitch/index.php", "/var/www/html/dvswitch/index.php")),
+    ]
+    for label, route, files in optional:
+        if any(Path(file).is_file() for file in files):
+            shortcuts.append({"label": label, "url": https_origin + route})
+    return shortcuts
+
+
 class ConsoleHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, options, **kwargs):
         self.options = options
@@ -775,7 +795,11 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
         if path == "/api/session":
-            self.send_json({"account":account, "logo":bool(self.options.accounts.logo()), "landing":self.options.accounts.landing()})
+            session = {"account":account, "logo":bool(self.options.accounts.logo()),
+                       "landing":self.options.accounts.landing()}
+            if account:
+                session.update(version=self.options.version, stationShortcuts=station_shortcuts(self.options.https_origin))
+            self.send_json(session)
             return
         landing_types = {"/api/landing/foreground":"image/png", "/api/landing/background":"image/jpeg",
                          "/api/landing/font":"application/octet-stream"}
@@ -1157,6 +1181,7 @@ def main():
         else:
             credential.unlink(missing_ok=True)
         return
+    options.version = Path(__file__).with_name("VERSION").read_text(encoding="utf-8").strip()
     options.station_directory = StationDirectory()
     options.news_feeds = NewsFeeds()
     options.aircraft_feed = AircraftFeed()

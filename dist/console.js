@@ -2391,8 +2391,9 @@ byId('signOut').onclick = async () => {
 };
 
 async function startLive() {
+  let session;
   try {
-    const session = await fetchJson('api/session');
+    session = await fetchJson('api/session');
     account = session.account;
     if (session.landing) landingAppearance = session.landing;
     setBrandLogo(session.logo);
@@ -2408,6 +2409,20 @@ async function startLive() {
   }
   document.documentElement.classList.remove('session-pending');
   if (callerOnly) { showCaller(); return; }
+  if (!panelOnly) {
+    const links = (session.stationShortcuts ?? []).map(shortcut => {
+      const link = document.createElement('a');
+      link.className = 'local-shortcut';
+      link.href = shortcut.url;
+      link.textContent = shortcut.label;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      return link;
+    });
+    byId('stationShortcuts').replaceChildren(...links);
+    byId('dashboardVersion').textContent = session.version ? 'Crusader Comm/Link ' + session.version : '';
+    byId('dashboardFooter').hidden = false;
+  }
   if (account.role === 'Observer') document.body.classList.add('observer');
   byId('signOut').hidden = false;
   byId('openTools').hidden = false;

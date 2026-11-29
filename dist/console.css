@@ -250,3 +250,8 @@ body.landing-visible{min-height:100vh;background-image:linear-gradient(#07101b70
 #skyBulletins{margin-top:1rem;border-top:1px solid var(--border);padding-top:1rem}
 #skyBulletins article+article{margin-top:1rem;border-top:1px solid var(--border);padding-top:1rem}
 #skyBulletins .sky-bulletin-text{white-space:pre-wrap;overflow-wrap:anywhere;color:inherit}
+
+#dashboardFooter{margin-top:1.5rem;padding-top:1rem;border-top:1px solid var(--border);text-align:center}
+#stationShortcuts{display:flex;justify-content:center;flex-wrap:wrap;gap:.5rem}
+#dashboardFooter .coffee-link{display:inline-block;margin-top:1rem}
+#dashboardVersion{margin-top:.6rem;color:var(--muted);font-size:.875rem}

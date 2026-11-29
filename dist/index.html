@@ -6,10 +6,10 @@
 <meta name="description" content="An interactive AllStarLink 3 station console prototype.">
 <title>Crusader Comm/Link</title>
 <link rel="stylesheet" href="leaflet.css">
-<link rel="stylesheet" href="console.css?v=skywarn-bulletins">
+<link rel="stylesheet" href="console.css?v=station-footer">
 <script>if (new URLSearchParams(location.search).get("live") === "1") document.documentElement.classList.add("session-pending");</script>
 <script defer src="leaflet.js"></script>
-<script defer src="console.js?v=skywarn-county-bulletins"></script>
+<script defer src="console.js?v=station-footer"></script>
 </head>
 <body>
 <section id="landing" class="landing panel" hidden>
@@ -94,6 +94,11 @@
 <div class="alert-body"><strong id="skyState">Checking integration…</strong><p id="skyDetail"></p><pre id="skyAlerts" hidden></pre><section id="skyBulletins" aria-labelledby="skyBulletinsTitle" hidden><h3 id="skyBulletinsTitle">National Weather Service bulletins</h3><p id="skyBulletinStatus" role="status"></p><div id="skyBulletinList"></div></section></div>
 </section>
 </div>
+<footer id="dashboardFooter" hidden>
+  <nav id="stationShortcuts" aria-label="Control node shortcuts"></nav>
+  <a class="local-shortcut coffee-link" href="https://buymeacoffee.com/4mvspi2tty" target="_blank" rel="noopener noreferrer">Buy Me a Coffee</a>
+  <p id="dashboardVersion"></p>
+</footer>
 </main>
 <main id="caller" hidden>
   <header class="caller-header"><div><p class="eyebrow">CRUSADER COMM/LINK</p><h1>Live Caller</h1></div><a id="callerDashboard" class="local-shortcut" href="./">Dashboard</a></header>
