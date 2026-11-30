@@ -1777,6 +1777,9 @@ let liveActivity = {status:'disabled',active:[]};
 function peerReceiving(link) {
   return liveActivity.status === 'online' && link.status === 'ESTABLISHED' && liveActivity.active.includes(link.node);
 }
+function localSending(link) {
+  return liveActivity.cos === true && link.status === 'ESTABLISHED' && link.mode === 'Transceive';
+}
 let liveMapSignature;
 let lastFittedStations;
 function renderLiveMap() {
@@ -1786,15 +1789,17 @@ function renderLiveMap() {
   const local = stationCoords(node);
   const plotted = local ? links.filter(link => stationCoords(link.node)) : [];
   const active = links.filter(peerReceiving).map(link => link.node);
-  byId('txLegend').hidden = liveActivity.status !== 'online';
+  const outgoing = links.filter(localSending).map(link => link.node);
+  byId('txLegend').hidden = liveActivity.status !== 'online' && typeof liveActivity.cos !== 'boolean';
   const label = !online ? 'Local node status unavailable'
     : !local ? (locationFeedStatus === 'unavailable' && state.automaticLocations ? 'AllStarLink locations unavailable · Add a control node override in Settings' : 'Control node location needed · Check Settings')
     : links.length ? plotted.length + ' of ' + links.length + ' direct links plotted' : 'No direct links';
-  const summary = label + (active.length ? ' · RX from ' + active.join(', ') : liveActivity.status === 'unavailable' ? ' · RX telemetry unavailable' : '');
+  const summary = label + (active.length ? ' · RX from ' + active.join(', ') : liveActivity.status === 'unavailable' ? ' · RX telemetry unavailable' : '') +
+    (outgoing.length ? ' · Local TX toward ' + outgoing.join(', ') : '');
   if (byId('traffic').textContent !== summary) byId('traffic').textContent = summary;
   byId('fit').disabled = !local;
   const hue = color('--accent');
-  const signature = JSON.stringify([node,local,hue,state.motion,state.pulseSpeed,reducedMotion.matches,Boolean(byId('linkMap').closest('[hidden]')),plotted.map(link => [link.node,link.status,peerReceiving(link),stationCoords(link.node)])]);
+  const signature = JSON.stringify([node,local,hue,state.motion,state.pulseSpeed,reducedMotion.matches,Boolean(byId('linkMap').closest('[hidden]')),plotted.map(link => [link.node,link.status,peerReceiving(link),localSending(link),stationCoords(link.node)])]);
   if (signature === liveMapSignature) return;
   liveMapSignature = signature;
   cancelAnimationFrame(pulseFrame);
@@ -1806,7 +1811,10 @@ function renderLiveMap() {
     const coords = stationCoords(link.node);
     const receiving = peerReceiving(link);
     if (receiving) paths.push([coords,local]);
-    L.polyline([local,coords],{color:receiving ? color('--tx') : hue,weight:receiving ? 3 : 2,dashArray:link.status === 'CONNECTING' ? '6 6' : null}).addTo(linksLayer);
+    const sending = localSending(link);
+    if (sending) paths.push([local,coords]);
+    const hasTraffic = receiving || sending;
+    L.polyline([local,coords],{color:hasTraffic ? color('--tx') : hue,weight:hasTraffic ? 3 : 2,dashArray:link.status === 'CONNECTING' ? '6 6' : null}).addTo(linksLayer);
     L.circleMarker(coords,{radius:5,color:hue,fillOpacity:.75})
       .bindTooltip('Node ' + link.node,{permanent:true,direction:'center',className:'network-label'}).addTo(linksLayer);
   }
