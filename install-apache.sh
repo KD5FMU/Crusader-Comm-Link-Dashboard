@@ -78,7 +78,9 @@ sudo systemctl reload apache2
 if ! curl --noproxy '*' -kfsS --retry 3 --retry-connrefused --max-time 5 \
     --resolve "${origin#https://}:443:127.0.0.1" "$origin/crusader/?live=1" |
     grep -F '<title>Crusader Comm/Link</title>' >/dev/null; then
-  printf 'The Apache route was configured but the dashboard page could not be verified. See the README.\n' >&2
+  printf '%s\n' 'The Apache route was configured but the dashboard page could not be verified.' \
+    'Check the Crusader service with: systemctl --user status crusader.service --no-pager' \
+    'See its startup log with: journalctl --user -u crusader.service -n 40 --no-pager' >&2
   exit 1
 fi
 printf '\nOpen %s/crusader/?live=1 in a browser on your local network.\n' "$origin"

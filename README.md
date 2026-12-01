@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.25 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.26 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -35,7 +35,7 @@ The live dashboard footer links to the control node’s ASL Cockpit and ASL Web 
 
 ### Manage multiple local nodes
 
-During first installation or `bash install.sh --reconfigure`, choose a default node. If Crusader detects multiple local nodes, enter each additional node you want to manage and mark private nodes when prompted. Press Enter to finish. Setup verifies link status for each additional node and checks node telemetry when an AMI account is configured. The same Crusader roles and link-control policy apply to all configured local nodes.
+During first installation or `bash install.sh --reconfigure`, choose a default node. Enter each additional local node you want to manage, even if it was missing from the detected list, and mark private nodes when prompted. Press Enter to finish. Setup verifies link status for each additional node and checks node telemetry when an AMI account is configured. The same Crusader roles and link-control policy apply to all configured local nodes.
 
 The **Control Node** selector switches the dashboard, Live Caller, and node-specific tools to that node. Node Control shows the source beside the command form. Each browser tab has its own selection. For a private node, enter its coordinates in the Link Map’s station location overrides if you want it plotted. Crusader skips directory matches for nodes marked private.
 
@@ -92,7 +92,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.25 &&
+git checkout v0.1.0-beta.26 &&
 bash install.sh
 ```
 
