@@ -1,9 +1,11 @@
 """Serve Crusader Comm/Link and a read-only SkywarnPlus status endpoint."""
 import argparse
+from collections import OrderedDict
 from copy import copy
 import errno
 import base64
 import hashlib
+import logging
 import secrets
 import sqlite3
 import struct
@@ -542,6 +544,11 @@ def station_action(options, action, digits):
 
 ROLES = {"Administrator", "Sysop", "Observer"}
 SESSION_SECONDS = 28800
+LOGIN_MAX_CONCURRENT = 2
+LOGIN_MAX_DELAY = 30
+LOGIN_FAILURE_WINDOW = 300
+LOGIN_UNKNOWN_LIMIT = 1024
+LOGGER = logging.getLogger(__name__)
 
 
 def password_hash(password, salt):
@@ -555,7 +562,9 @@ class Accounts:
         path.touch(mode=0o600, exist_ok=True)
         self.lock = Lock()
         self.sessions = {}
-        self.login_after = 0
+        self.login_failures = OrderedDict()
+        self.unknown_login_failures = OrderedDict()
+        self.login_in_progress = set()
         with self.connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, role TEXT, salt BLOB, digest BLOB)")
             db.execute("CREATE TABLE IF NOT EXISTS logo (id INTEGER PRIMARY KEY, image BLOB)")
@@ -577,24 +586,56 @@ class Accounts:
         digest = password_hash(password, salt)
         with self.lock, self.connect() as db:
             db.execute("INSERT OR REPLACE INTO users VALUES (?, ?, ?, ?)", (name, role, salt, digest))
+            self.login_failures.pop(name, None)
+            self.unknown_login_failures.pop(name, None)
             self.sessions = {token: session for token, session in self.sessions.items() if session[0] != name}
 
     def login(self, name, password):
-        if not isinstance(name, str) or not isinstance(password, str) or len(name) > 40 or len(password) > 128:
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", name)
+                or not isinstance(password, str) or len(password) > 128):
             return None
-        with self.lock, self.connect() as db:
+        with self.lock:
+            if len(self.login_in_progress) >= LOGIN_MAX_CONCURRENT or name in self.login_in_progress:
+                return None
+            with self.connect() as db:
+                row = db.execute("SELECT role, salt, digest FROM users WHERE name=?", (name,)).fetchone()
+            attempts = self.login_failures if row else self.unknown_login_failures
             now = time.monotonic()
-            if now < self.login_after:
+            while attempts and next(iter(attempts.values()))[2] <= now:
+                attempts.popitem(last=False)
+            failures, retry_at, _ = attempts.get(name, (0, 0, 0))
+            if now < retry_at:
                 return None
-            row = db.execute("SELECT role, salt, digest FROM users WHERE name=?", (name,)).fetchone()
+            self.login_in_progress.add(name)
+
+        try:
             role, salt, digest = row or (None, bytes(16), bytes(32))
-            if not hmac.compare_digest(password_hash(password, salt), digest) or not role:
-                self.login_after = now + 1
-                return None
-            self.sessions = {token: session for token, session in self.sessions.items() if session[2] > now}
-            token = secrets.token_urlsafe(32)
-            self.sessions[token] = (name, role, now + SESSION_SECONDS)
-            return token, dict(name=name, role=role)
+            try:
+                matches = hmac.compare_digest(password_hash(password, salt), digest)
+            except UnicodeError:
+                matches = False
+            with self.lock, self.connect() as db:
+                # A password or role change during hashing must invalidate this attempt.
+                current = db.execute("SELECT role, salt, digest FROM users WHERE name=?", (name,)).fetchone()
+                if current != row:
+                    return None
+                now = time.monotonic()
+                if not matches or not role:
+                    delay = min(2 ** failures, LOGIN_MAX_DELAY)
+                    attempts[name] = (min(failures + 1, 5), now + delay, now + LOGIN_FAILURE_WINDOW)
+                    attempts.move_to_end(name)
+                    if row is None and len(attempts) > LOGIN_UNKNOWN_LIMIT:
+                        attempts.popitem(last=False)
+                    LOGGER.warning("Failed Crusader sign-in for username %s", name)
+                    return None
+                attempts.pop(name, None)
+                self.sessions = {token: session for token, session in self.sessions.items() if session[2] > now}
+                token = secrets.token_urlsafe(32)
+                self.sessions[token] = (name, role, now + SESSION_SECONDS)
+                return token, dict(name=name, role=role)
+        finally:
+            with self.lock:
+                self.login_in_progress.remove(name)
 
     def session(self, token):
         with self.lock:
