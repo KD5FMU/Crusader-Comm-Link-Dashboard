@@ -60,6 +60,9 @@ Environment={quote("XDG_DATA_HOME=" + data_home)}
 ExecStart={quote(launcher.replace("$", "$$"))} --service
 Restart=on-failure
 RestartSec=5
+# Keep sudo, the Asterisk socket and SkywarnPlus files available to this user service.
+UMask=0077
+LimitCORE=0
 
 [Install]
 WantedBy=default.target

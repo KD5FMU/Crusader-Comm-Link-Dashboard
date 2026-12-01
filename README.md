@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.35 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.36 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -102,7 +102,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.35 &&
+git checkout v0.1.0-beta.36 &&
 bash install.sh
 ```
 
@@ -153,6 +153,8 @@ Crusader is a private station dashboard. Use HTTPS on a trusted LAN or through a
 - **Administrator** can manage users and access administrative tools. Depending on the Crusader service account’s OS and AMI permissions, an Administrator can edit the Asterisk dialplan, apply configuration changes, or reboot the host. Taken together, those permissions can amount to shell-level access. Give this role only to people you trust to administer the node.
 
 Failed sign-ins are throttled by client address across usernames. The managed Apache route uses the address Apache appends to the forwarded chain. Direct connections and private remote routes use the address of the connection to Crusader, so clients behind the same connector or proxy can share a throttle. Failed password checks log the username and the address used for throttling.
+
+The systemd user service sets a private default file mask (`UMask=0077`) and a zero core-file size limit (`LimitCORE=0`). Explicit file modes, such as permissions preserved by the Asterisk configuration editor, still apply. The unit leaves the system temporary directories visible for SkywarnPlus and permits the existing optional sudo route for Asterisk status.
 
 Limit the service account’s OS and AMI permissions to the functions you use. See the [security policy](SECURITY.md) to report a vulnerability privately.
 
