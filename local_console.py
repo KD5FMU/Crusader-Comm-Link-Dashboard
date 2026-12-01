@@ -828,10 +828,30 @@ class TwingateServer(ThreadingHTTPServer):
             super().finish_request(connection, client_address)
 
 
+# The script hash permits only the inline session-pending bootstrap in index.html.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
+    "script-src 'self' 'sha256-YLRxI5tSccIexq+Tced507eDExAswuiGvDg9akkUWDA='; "
+    "style-src 'self' 'unsafe-inline'; font-src 'self'; "
+    "img-src 'self' data: https://mesonet.agron.iastate.edu "
+    "https://tilecache.rainviewer.com https://mapservices.weather.noaa.gov; "
+    "connect-src 'self' https://api.zippopotam.us https://api.open-meteo.com "
+    "https://api.weather.gov https://api.rainviewer.com"
+)
+
+
 class ConsoleHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, options, **kwargs):
         self.options = options
         super().__init__(*args, **kwargs)
+
+    def end_headers(self):
+        self.send_header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
 
     def prepare_route(self):
         if isinstance(self.server, TwingateServer):
@@ -1217,7 +1237,6 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
     def send_asset(self, payload, mime):
         self.send_response(200)
         self.send_header("Content-Type", mime)
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -1231,7 +1250,6 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(payload)
 
