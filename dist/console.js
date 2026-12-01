@@ -260,6 +260,12 @@ function queueMapLabels() {
   });
 }
 
+function mapLabel(text) {
+  const label = document.createElement('span');
+  label.textContent = text;
+  return label;
+}
+
 function renderMap() {
   if (!linksLayer) return;
   if (liveMode) { renderLiveMap(); return; }
@@ -276,14 +282,16 @@ function renderMap() {
     const hue = active ? transmitting : linked;
     const line = L.polyline([station.coords, home], {color:hue,opacity:active ? .95 : .52,weight:active ? 3 : 1.5,interactive:false}).addTo(linksLayer);
     if (active) path = line.getLatLngs();
+    const popup = document.createElement('div');
+    popup.append(mapLabel(station.call + ' · ' + id),document.createElement('br'),mapLabel(station.city));
     const marker = L.circleMarker(station.coords,{radius:active ? 7 : 5,color:hue,fillColor:hue,fillOpacity:.78,weight:1})
-      .bindPopup(station.call + ' · ' + id + '<br>' + station.city)
+      .bindPopup(popup)
       .addTo(linksLayer);
     const label = {call:station.call, number:id, both:station.call + ' · ' + id}[state.labels];
-    if (label) marker.bindTooltip(label,{permanent:true,direction:'center',className:'network-label'});
+    if (label) marker.bindTooltip(mapLabel(label),{permanent:true,direction:'center',className:'network-label'});
   }
   L.circleMarker(home,{radius:9,color:linked,fillColor:linked,fillOpacity:.22,weight:3})
-    .bindTooltip('CONTROL · 61000',{permanent:true,direction:'center',className:'network-label'}).addTo(linksLayer);
+    .bindTooltip(mapLabel('CONTROL · 61000'),{permanent:true,direction:'center',className:'network-label'}).addTo(linksLayer);
   queueMapLabels();
   if (!path || !state.motion || reducedMotion.matches || byId('linkMap').closest('[hidden]')) return;
   animatePulses([path],tx.start,() => Boolean(activeTx()));
@@ -1815,7 +1823,7 @@ function renderLiveMap() {
   linksLayer.clearLayers();
   const paths = [];
   if (local) L.circleMarker(local,{radius:9,color:hue,fillOpacity:.27,weight:3})
-    .bindTooltip('Control · ' + node,{permanent:true,direction:'center',className:'network-label'}).addTo(linksLayer);
+    .bindTooltip(mapLabel('Control · ' + node),{permanent:true,direction:'center',className:'network-label'}).addTo(linksLayer);
   for (const link of plotted) {
     const coords = stationCoords(link.node);
     const receiving = peerReceiving(link);
@@ -1825,7 +1833,7 @@ function renderLiveMap() {
     const hasTraffic = receiving || sending;
     L.polyline([local,coords],{color:hasTraffic ? color('--tx') : hue,weight:hasTraffic ? 3 : 2,dashArray:link.status === 'CONNECTING' ? '6 6' : null}).addTo(linksLayer);
     L.circleMarker(coords,{radius:5,color:hue,fillOpacity:.75})
-      .bindTooltip('Node ' + link.node,{permanent:true,direction:'center',className:'network-label'}).addTo(linksLayer);
+      .bindTooltip(mapLabel('Node ' + link.node),{permanent:true,direction:'center',className:'network-label'}).addTo(linksLayer);
   }
   queueMapLabels();
   if (paths.length && state.motion && !reducedMotion.matches && !byId('linkMap').closest('[hidden]')) {
