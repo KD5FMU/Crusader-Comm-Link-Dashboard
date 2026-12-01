@@ -1007,6 +1007,15 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
         self.options = options
         super().__init__(*args, **kwargs)
 
+    def setup(self):
+        if self.request.gettimeout() is None:
+            self.request.settimeout(30)
+        super().setup()
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
+
     def end_headers(self):
         self.send_header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         self.send_header("X-Frame-Options", "DENY")
@@ -1015,6 +1024,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def prepare_route(self):
+        if "\0" in unquote(self.path.partition("?")[0]):
+            return False
         if isinstance(self.server, TwingateServer):
             self.route_origin = self.server.origin
             self.mount = "/crusader"
@@ -1257,8 +1268,34 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                     pass
         return str(peer)
 
+    def drain_rejected_body(self):
+        lengths = self.headers.get_all("Content-Length", [])
+        if (len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,5}", lengths[0])
+                or self.headers.get("Transfer-Encoding") is not None):
+            return
+        remaining = int(lengths[0])
+        if remaining > 16 * 1024:
+            return
+        timeout = self.connection.gettimeout()
+        deadline = time.monotonic() + 0.25
+        try:
+            while remaining:
+                budget = deadline - time.monotonic()
+                if budget <= 0:
+                    break
+                self.connection.settimeout(budget)
+                chunk = self.rfile.read1(remaining)
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
+        finally:
+            self.connection.settimeout(timeout)
+
     def do_POST(self):
         if not self.prepare_route():
+            self.drain_rejected_body()
             self.send_error(404)
             return
         options = self.options
@@ -1267,6 +1304,7 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             f"http://127.0.0.1:{options.port}", f"http://localhost:{options.port}"
         }
         if origin not in allowed_origins:
+            self.drain_rejected_body()
             self.send_json({"message": "Open the dashboard using its configured address."}, 403)
             return
         if self.path == "/api/login":
