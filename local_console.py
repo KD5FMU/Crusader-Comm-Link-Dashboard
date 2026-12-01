@@ -15,10 +15,10 @@ from os import cpu_count, environ, fchmod, fsync, geteuid, replace
 import html
 import getpass
 import hmac
-from threading import Lock, Thread
+from threading import BoundedSemaphore, Lock, Thread
 import socket
 import ssl
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address, IPv4Network, ip_address
 import json
 import math
 import re
@@ -548,7 +548,9 @@ SESSION_SECONDS = 28800
 LOGIN_MAX_CONCURRENT = 2
 LOGIN_MAX_DELAY = 30
 LOGIN_FAILURE_WINDOW = 300
-LOGIN_UNKNOWN_LIMIT = 1024
+LOGIN_SOURCE_LIMIT = 1024
+LOGIN_MAX_PENDING = 8
+LOGIN_SLOT_WAIT = 2
 LOGGER = logging.getLogger(__name__)
 
 
@@ -564,7 +566,7 @@ class Accounts:
         self.lock = Lock()
         self.sessions = {}
         self.login_failures = OrderedDict()
-        self.unknown_login_failures = OrderedDict()
+        self.login_slots = BoundedSemaphore(LOGIN_MAX_CONCURRENT)
         self.login_in_progress = set()
         with self.connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, role TEXT, salt BLOB, digest BLOB)")
@@ -587,29 +589,31 @@ class Accounts:
         digest = password_hash(password, salt)
         with self.lock, self.connect() as db:
             db.execute("INSERT OR REPLACE INTO users VALUES (?, ?, ?, ?)", (name, role, salt, digest))
-            self.login_failures.pop(name, None)
-            self.unknown_login_failures.pop(name, None)
             self.sessions = {token: session for token, session in self.sessions.items() if session[0] != name}
 
-    def login(self, name, password):
+    def login(self, name, password, source="127.0.0.1"):
         if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", name)
                 or not isinstance(password, str) or len(password) > 128):
             return None
         with self.lock:
-            if len(self.login_in_progress) >= LOGIN_MAX_CONCURRENT or name in self.login_in_progress:
+            if source in self.login_in_progress or len(self.login_in_progress) >= LOGIN_MAX_PENDING:
                 return None
-            with self.connect() as db:
-                row = db.execute("SELECT role, salt, digest FROM users WHERE name=?", (name,)).fetchone()
-            attempts = self.login_failures if row else self.unknown_login_failures
+            attempts = self.login_failures
             now = time.monotonic()
             while attempts and next(iter(attempts.values()))[2] <= now:
                 attempts.popitem(last=False)
-            failures, retry_at, _ = attempts.get(name, (0, 0, 0))
+            failures, retry_at, _ = attempts.get(source, (0, 0, 0))
             if now < retry_at:
                 return None
-            self.login_in_progress.add(name)
+            self.login_in_progress.add(source)
 
+        acquired = False
         try:
+            acquired = self.login_slots.acquire(timeout=LOGIN_SLOT_WAIT)
+            if not acquired:
+                return None
+            with self.connect() as db:
+                row = db.execute("SELECT role, salt, digest FROM users WHERE name=?", (name,)).fetchone()
             role, salt, digest = row or (None, bytes(16), bytes(32))
             try:
                 matches = hmac.compare_digest(password_hash(password, salt), digest)
@@ -623,20 +627,21 @@ class Accounts:
                 now = time.monotonic()
                 if not matches or not role:
                     delay = min(2 ** failures, LOGIN_MAX_DELAY)
-                    attempts[name] = (min(failures + 1, 5), now + delay, now + LOGIN_FAILURE_WINDOW)
-                    attempts.move_to_end(name)
-                    if row is None and len(attempts) > LOGIN_UNKNOWN_LIMIT:
+                    attempts[source] = (min(failures + 1, 5), now + delay, now + LOGIN_FAILURE_WINDOW)
+                    attempts.move_to_end(source)
+                    if len(attempts) > LOGIN_SOURCE_LIMIT:
                         attempts.popitem(last=False)
-                    LOGGER.warning("Failed Crusader sign-in for username %s", name)
+                    LOGGER.warning("Failed Crusader sign-in for username %s from %s", name, source)
                     return None
-                attempts.pop(name, None)
                 self.sessions = {token: session for token, session in self.sessions.items() if session[2] > now}
                 token = secrets.token_urlsafe(32)
                 self.sessions[token] = (name, role, now + SESSION_SECONDS)
                 return token, dict(name=name, role=role)
         finally:
             with self.lock:
-                self.login_in_progress.remove(name)
+                self.login_in_progress.remove(source)
+            if acquired:
+                self.login_slots.release()
 
     def session(self, token):
         with self.lock:
@@ -1238,6 +1243,20 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             return
         self.send_json(result)
 
+    def login_source(self):
+        peer = ip_address(self.client_address[0])
+        if (peer.is_loopback and self.mount and self.route_origin == self.options.https_origin
+                and not getattr(self, "tailscale_request", False)
+                and not isinstance(self.server, TwingateServer)):
+            # The managed Apache proxy appends its client address after supplied values.
+            forwarded = self.headers.get_all("X-Forwarded-For", [])
+            if len(forwarded) == 1:
+                try:
+                    return str(ip_address(forwarded[0].rsplit(",", 1)[-1].strip()))
+                except ValueError:
+                    pass
+        return str(peer)
+
     def do_POST(self):
         if not self.prepare_route():
             self.send_error(404)
@@ -1253,7 +1272,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
         if self.path == "/api/login":
             try:
                 request = self.read_json(2048)
-                session = options.accounts.login(request.get("name"), request.get("password"))
+                session = options.accounts.login(request.get("name"), request.get("password"),
+                                                 self.login_source())
             except (OSError, ValueError):
                 session = None
             if session is None:
