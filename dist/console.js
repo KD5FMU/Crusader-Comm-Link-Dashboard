@@ -586,12 +586,11 @@ let tickerItems = [], tickerIndex = 0, tickerTimer, tickerPaused;
 
 const conditions = {0:'Clear',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Freezing fog',95:'Thunderstorms'};
 let localWeatherKey, localWeatherRequest = 0;
-let weatherApi = false;
 
 async function currentWeather(lat, lon, us, includeDetails = false) {
-  if (weatherApi) {
+  if (liveMode) {
     const data = await fetchJson('api/current-weather?' + new URLSearchParams({lat,lon}));
-    return {provider:'WeatherAPI.com',description:data.description,
+    return {provider:data.provider,description:data.description,code:data.weatherCode,stale:data.stale,
       temperature:us ? data.temperatureF : data.temperatureC,
       wind:us ? data.windMph : data.windKph, direction:data.windDirection, humidity:data.humidity};
   }
@@ -630,13 +629,13 @@ async function refreshLocalWeather(force = false) {
   try {
     const {name,lat,lon} = place ? await resolveWatchPlace(place) :
       {name:liveMode ? 'Control node ' + liveSnapshot.node : 'St. Louis, MO',lat:coords[0],lon:coords[1]};
-    const {temperature,code,provider,description,wind,direction,humidity} = await currentWeather(lat,lon,us,true);
+    const {temperature,code,provider,description,wind,direction,humidity,stale} = await currentWeather(lat,lon,us,true);
     if (request !== localWeatherRequest) return;
     if (!Number.isFinite(temperature)) throw new Error('Missing temperature');
     byId('temperature').textContent = temperature + (us ? '°F' : '°C');
     const condition = description ?? conditions[code] ?? (code >= 95 ? 'Thunderstorms' : code >= 85 ? 'Snow showers' :
       code >= 80 ? 'Rain showers' : code >= 70 ? 'Snow' : code >= 60 ? 'Rain' : code >= 50 ? 'Drizzle' : '');
-    summary.textContent = [condition,name,provider].filter(Boolean).join(' · ');
+    summary.textContent = [condition,name,provider,stale ? 'Cached · refresh unavailable' : null].filter(Boolean).join(' · ');
     byId('wind').textContent = Number.isFinite(wind) ?
       [direction,wind,us ? 'mph' : 'km/h'].filter(value => value != null).join(' ') : '—';
     byId('humidity').textContent = Number.isFinite(humidity) ? humidity + '%' : '—';
@@ -673,8 +672,8 @@ function refreshWatchWeather(force = false) {
     const results = [];
     const us = state.units === 'us';
     const weather = state.tickerWeather ? currentWeather(lat,lon,us)
-      .then(({temperature,description,code,provider}) => name + ' · ' + temperature + (us ? '°F' : '°C') + ' · ' +
-        (description ?? conditions[code] ?? (code < 60 ? 'Drizzle' : code < 70 ? 'Rain' : code < 80 ? 'Snow' : 'Showers')) + ' · ' + provider)
+      .then(({temperature,description,code,provider,stale}) => name + ' · ' + temperature + (us ? '°F' : '°C') + ' · ' +
+        (description ?? conditions[code] ?? (code < 60 ? 'Drizzle' : code < 70 ? 'Rain' : code < 80 ? 'Snow' : 'Showers')) + ' · ' + provider + (stale ? ' · Cached' : ''))
       .catch(() => name + ' · Weather unavailable') : null;
     const alerts = state.tickerAlerts ? fetchJson('https://api.weather.gov/alerts/active?point=' + encodeURIComponent(lat + ',' + lon))
       .then(data => data.features.map(({properties}) => ({text:name + ' · ' + (properties.headline ?? properties.event) + ' · NWS',
@@ -2453,7 +2452,6 @@ async function startLive() {
   try {
     session = await fetchJson('api/session');
     account = session.account;
-    weatherApi = session.weatherApi === true;
     if (session.landing) landingAppearance = session.landing;
     setBrandLogo(session.logo);
   } catch {

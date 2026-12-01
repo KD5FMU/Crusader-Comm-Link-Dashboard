@@ -22,6 +22,7 @@ from ipaddress import IPv4Address, IPv4Network
 import json
 import math
 import re
+from random import uniform
 import time
 import subprocess
 from shutil import which
@@ -736,9 +737,45 @@ class CurrentWeather:
         self.lock = Lock()
         self.cache = OrderedDict()
 
+    def fetch(self, point):
+        if self.key:
+            url = "https://api.weatherapi.com/v1/current.json?" + urlencode(
+                {"key": self.key, "q": point, "aqi": "no"})
+        else:
+            lat, lon = point.split(",")
+            url = "https://api.open-meteo.com/v1/forecast?" + urlencode({
+                "latitude": lat, "longitude": lon,
+                "current": "temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m,wind_direction_10m",
+            })
+        limit = 64 * 1024
+        with urlopen(url, timeout=4) as response:
+            raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("Weather response exceeds size limit")
+        current = json.loads(raw)["current"]
+        if self.key:
+            return {
+                "provider": "WeatherAPI.com", "description": current["condition"]["text"],
+                "temperatureC": current["temp_c"], "temperatureF": current["temp_f"],
+                "windKph": current["wind_kph"], "windMph": current["wind_mph"],
+                "windDirection": current["wind_dir"], "humidity": current["humidity"],
+            }
+
+        temperature = current["temperature_2m"]
+        if not isinstance(temperature, (int, float)) or not math.isfinite(temperature):
+            raise ValueError("Missing temperature")
+        wind = current.get("wind_speed_10m")
+        degrees = current.get("wind_direction_10m")
+        compass = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+        return {
+            "provider": "Open-Meteo", "weatherCode": current.get("weather_code"),
+            "temperatureC": temperature, "temperatureF": round(temperature * 1.8 + 32, 1),
+            "windKph": wind, "windMph": round(wind / 1.609344, 1) if isinstance(wind, (int, float)) else None,
+            "windDirection": compass[int((degrees + 22.5) // 45) % 8] if isinstance(degrees, (int, float)) else None,
+            "humidity": current.get("relative_humidity_2m"),
+        }
+
     def current(self, query):
-        if not self.key:
-            return {"message": "WeatherAPI.com is not configured."}, 404
         params = parse_qs(query)
         try:
             lat, lon = (float(params[name][0]) for name in ("lat", "lon"))
@@ -747,33 +784,28 @@ class CurrentWeather:
         except (KeyError, ValueError):
             return {"message": "Invalid weather coordinates."}, 400
 
-        point = f"{lat:.3f},{lon:.3f}"
+        point = f"{lat + 0.0:.3f},{lon + 0.0:.3f}"
         with self.lock:
-            expires, result = self.cache.get(point, (0, None))
-            if expires > time.monotonic():
-                return result
-            try:
-                url = "https://api.weatherapi.com/v1/current.json?" + urlencode(
-                    {"key": self.key, "q": point, "aqi": "no"})
-                limit = 64 * 1024
-                with urlopen(url, timeout=4) as response:
-                    raw = response.read(limit + 1)
-                if len(raw) > limit:
-                    raise ValueError
-                current = json.loads(raw)["current"]
-                result = ({
-                    "description": current["condition"]["text"],
-                    "temperatureC": current["temp_c"], "temperatureF": current["temp_f"],
-                    "windKph": current["wind_kph"], "windMph": current["wind_mph"],
-                    "windDirection": current["wind_dir"], "humidity": current["humidity"],
-                }, 200)
-            except (OSError, ValueError, KeyError, TypeError):
-                result = ({"message": "WeatherAPI.com conditions are unavailable."}, 502)
-            self.cache[point] = (time.monotonic() + (300 if result[1] == 200 else 30), result)
-            self.cache.move_to_end(point)
-            if len(self.cache) > 128:
-                self.cache.popitem(last=False)
-            return result
+            now = time.monotonic()
+            retry_at, fetched_at, payload, stale = self.cache.get(point, (0, 0, None, False))
+            if point in self.cache:
+                self.cache.move_to_end(point)
+            if now >= retry_at:
+                try:
+                    payload = self.fetch(point)
+                    fetched_at = time.monotonic()
+                    stale = False
+                except (OSError, ValueError, KeyError, TypeError, OverflowError):
+                    stale = True
+                now = time.monotonic()
+                delay = (30 if stale else 300) if self.key else uniform(12 * 60, 18 * 60)
+                self.cache[point] = (now + delay, fetched_at, payload, stale)
+                if len(self.cache) > 128:
+                    self.cache.popitem(last=False)
+            if payload is not None and now - fetched_at < 3600:
+                return {**payload, "stale": stale}, 200
+            provider = "WeatherAPI.com" if self.key else "Open-Meteo"
+            return {"message": f"{provider} conditions are unavailable."}, 502
 
 
 class AircraftFeed:
@@ -997,7 +1029,7 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                     {"id": node, "private": node in self.options.private_node}
                     for node in self.options.local_nodes
                 ])
-                session.update(weatherApi=bool(self.options.current_weather.key), version=self.options.version, stationShortcuts=station_shortcuts(self.options.https_origin))
+                session.update(version=self.options.version, stationShortcuts=station_shortcuts(self.options.https_origin))
             self.send_json(session)
             return
         landing_types = {"/api/landing/foreground":"image/png", "/api/landing/background":"image/jpeg",
