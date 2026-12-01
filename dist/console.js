@@ -589,7 +589,7 @@ let localWeatherKey, localWeatherRequest = 0;
 
 async function currentWeather(lat, lon, us, includeDetails = false) {
   if (liveMode) {
-    const data = await fetchJson('api/current-weather?' + new URLSearchParams({lat,lon}));
+    const data = await fetchJson('api/current-weather?' + new URLSearchParams({lat,lon}), 20000);
     return {provider:data.provider,description:data.description,code:data.weatherCode,stale:data.stale,
       temperature:us ? data.temperatureF : data.temperatureC,
       wind:us ? data.windMph : data.windKph, direction:data.windDirection, humidity:data.humidity};
@@ -650,8 +650,8 @@ async function refreshLocalWeather(force = false) {
   }
 }
 
-async function fetchJson(url) {
-  const response = await fetch(url,{signal:AbortSignal.timeout(12000)});
+async function fetchJson(url, timeout = 12000) {
+  const response = await fetch(url,{signal:AbortSignal.timeout(timeout)});
   if (liveMode && account && response.status === 401 && url.startsWith('api/')) location.reload();
   if (!response.ok) throw new Error('Feed unavailable');
   return response.json();

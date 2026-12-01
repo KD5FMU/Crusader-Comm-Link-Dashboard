@@ -720,6 +720,9 @@ def link_modes(lines):
             for item in line.partition(":")[2].replace(",", " ").split() if len(item) > 1 and item[0] in modes}
 
 
+WEATHER_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError)
+
+
 class CurrentWeather:
     def __init__(self, path):
         self.key = ""
@@ -737,7 +740,77 @@ class CurrentWeather:
         self.lock = Lock()
         self.cache = OrderedDict()
 
+    @staticmethod
+    def read_json(request, timeout, limit):
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("Weather response exceeds size limit")
+        return json.loads(raw)
+
+    @staticmethod
+    def wind_direction(degrees):
+        compass = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+        if isinstance(degrees, (int, float)) and math.isfinite(degrees):
+            return compass[int((degrees + 22.5) // 45) % 8]
+        return None
+
+    @classmethod
+    def fetch_nws(cls, point):
+        headers = {
+            "User-Agent": "Crusader Comm/Link (https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard)",
+            "Accept": "application/geo+json",
+        }
+        base = "https://api.weather.gov"
+        stations = cls.read_json(Request(f"{base}/points/{point}/stations", headers=headers),
+                                 timeout=3, limit=1024 * 1024)
+        for station in stations["features"][:2]:
+            try:
+                station_id = station["properties"]["stationIdentifier"]
+                if not re.fullmatch(r"[A-Z0-9]{3,12}", station_id):
+                    continue
+                url = f"{base}/stations/{station_id}/observations/latest"
+                observation = cls.read_json(Request(url, headers=headers), timeout=2,
+                                            limit=64 * 1024)["properties"]
+                observed_at = datetime.fromisoformat(observation["timestamp"])
+                age = (datetime.now(timezone.utc) - observed_at).total_seconds()
+                if not -300 <= age <= 7200:
+                    continue
+                temperature = cls.observation_value(observation, "temperature", "wmoUnit:degC")
+                if temperature is None:
+                    continue
+                wind = cls.observation_value(observation, "windSpeed", "wmoUnit:km_h-1")
+                degrees = cls.observation_value(observation, "windDirection", "wmoUnit:degree_(angle)")
+                return {
+                    "provider": "National Weather Service",
+                    "description": observation.get("textDescription"),
+                    "temperatureC": temperature, "temperatureF": round(temperature * 1.8 + 32, 1),
+                    "windKph": wind, "windMph": round(wind / 1.609344, 1) if wind is not None else None,
+                    "windDirection": cls.wind_direction(degrees),
+                    "humidity": cls.observation_value(observation, "relativeHumidity", "wmoUnit:percent"),
+                }
+            except WEATHER_ERRORS:
+                continue
+        raise ValueError("No recent NWS temperature observation")
+
+    @staticmethod
+    def observation_value(observation, field, unit):
+        measurement = observation.get(field)
+        if isinstance(measurement, dict) and measurement.get("unitCode") == unit:
+            value = measurement.get("value")
+            if isinstance(value, (int, float)) and math.isfinite(value):
+                return value
+        return None
+
     def fetch(self, point):
+        if self.key:
+            return self.fetch_primary(point)
+        try:
+            return self.fetch_primary(point)
+        except WEATHER_ERRORS:
+            return self.fetch_nws(point)
+
+    def fetch_primary(self, point):
         if self.key:
             url = "https://api.weatherapi.com/v1/current.json?" + urlencode(
                 {"key": self.key, "q": point, "aqi": "no"})
@@ -747,12 +820,7 @@ class CurrentWeather:
                 "latitude": lat, "longitude": lon,
                 "current": "temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m,wind_direction_10m",
             })
-        limit = 64 * 1024
-        with urlopen(url, timeout=4) as response:
-            raw = response.read(limit + 1)
-        if len(raw) > limit:
-            raise ValueError("Weather response exceeds size limit")
-        current = json.loads(raw)["current"]
+        current = self.read_json(url, timeout=4, limit=64 * 1024)["current"]
         if self.key:
             return {
                 "provider": "WeatherAPI.com", "description": current["condition"]["text"],
@@ -766,12 +834,11 @@ class CurrentWeather:
             raise ValueError("Missing temperature")
         wind = current.get("wind_speed_10m")
         degrees = current.get("wind_direction_10m")
-        compass = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
         return {
             "provider": "Open-Meteo", "weatherCode": current.get("weather_code"),
             "temperatureC": temperature, "temperatureF": round(temperature * 1.8 + 32, 1),
             "windKph": wind, "windMph": round(wind / 1.609344, 1) if isinstance(wind, (int, float)) else None,
-            "windDirection": compass[int((degrees + 22.5) // 45) % 8] if isinstance(degrees, (int, float)) else None,
+            "windDirection": self.wind_direction(degrees),
             "humidity": current.get("relative_humidity_2m"),
         }
 
@@ -795,7 +862,7 @@ class CurrentWeather:
                     payload = self.fetch(point)
                     fetched_at = time.monotonic()
                     stale = False
-                except (OSError, ValueError, KeyError, TypeError, OverflowError):
+                except WEATHER_ERRORS:
                     stale = True
                 now = time.monotonic()
                 delay = (30 if stale else 300) if self.key else uniform(12 * 60, 18 * 60)
@@ -804,7 +871,7 @@ class CurrentWeather:
                     self.cache.popitem(last=False)
             if payload is not None and now - fetched_at < 3600:
                 return {**payload, "stale": stale}, 200
-            provider = "WeatherAPI.com" if self.key else "Open-Meteo"
+            provider = "WeatherAPI.com" if self.key else "Open-Meteo and NWS"
             return {"message": f"{provider} conditions are unavailable."}, 502
 
 
