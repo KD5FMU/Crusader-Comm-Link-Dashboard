@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.34 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.35 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -77,6 +77,10 @@ The browser setup uses an existing Apache HTTPS site and its certificate. If the
 bash install-apache.sh https://node.example.local 192.168.1.0/24
 ```
 
+Apache HSTS is off by default. Once browsers trust the certificate for the dashboard hostname, repeat the command with `--hsts` to send `Strict-Transport-Security: max-age=86400` on the Crusader route. HSTS applies to the entire hostname in the browser, including other apps on that hostname. Leave it off if the browser shows a certificate warning.
+
+A normal rerun preserves the selected mode. Repeat the command with `--no-hsts` to stop sending the header. Browsers that already cached the policy may continue enforcing it for up to 24 hours after the last HSTS response.
+
 If you choose to keep Crusader on loopback only, you can still use an SSH tunnel from your workstation. Adjust both ports if you chose a different dashboard port.
 
 ```sh
@@ -98,7 +102,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.34 &&
+git checkout v0.1.0-beta.35 &&
 bash install.sh
 ```
 
