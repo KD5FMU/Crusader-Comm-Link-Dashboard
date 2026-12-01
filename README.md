@@ -134,6 +134,16 @@ Run these steps on the node as the account that installed Crusader.
 
 These steps are limited to Crusader. User lingering is an account-wide systemd setting, so leave it enabled if other user services rely on it.
 
+## Security model
+
+Crusader is a private station dashboard. Use HTTPS on a trusted LAN or through a private Tailscale or Twingate connection. Keep the dashboard and Asterisk Manager Interface (AMI) off the public internet. Remote access through Tailscale or Twingate still requires a Crusader sign-in.
+
+- **Observer** can monitor the dashboard.
+- **Sysop** can operate links permitted by setup and use available operator tools, including DTMF and station announcements. Use this role for routine station operation.
+- **Administrator** can manage users and access administrative tools. Depending on the Crusader service account’s OS and AMI permissions, an Administrator can edit the Asterisk dialplan, apply configuration changes, or reboot the host. Taken together, those permissions can amount to shell-level access. Give this role only to people you trust to administer the node.
+
+Limit the service account’s OS and AMI permissions to the functions you use. See the [security policy](SECURITY.md) to report a vulnerability privately.
+
 ## Accounts and local integrations
 
 Administrators manage users, branding, and local station tools. Sysops can operate links permitted by setup. Observers can monitor the dashboard. Station tools depend on the permissions of the existing OS and AMI accounts. Manage those separately from Crusader.
