@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.24 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.25 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -32,6 +32,12 @@ Crusader runs as a background service and starts again after a node reboot. You 
 The live Link Map shows incoming linked audio and animates local RF activity toward established transceive links when Asterisk reports local receiver keying. The map labels this outbound indication **Local TX toward**. It indicates local activity and link mode, with remote reception confirmed separately.
 
 The live dashboard footer links to the control node’s ASL Cockpit and ASL Web UI, plus Supermon and DVSwitch when their dashboards are installed in standard locations. These links use the node’s LAN address, including when Crusader itself is opened through Tailscale. The footer also shows the installed Crusader version and links to Buy Me a Coffee to support the Ham Radio Crusader YouTube channel.
+
+### Manage multiple local nodes
+
+During first installation or `bash install.sh --reconfigure`, choose a default node. If Crusader detects multiple local nodes, enter each additional node you want to manage and mark private nodes when prompted. Press Enter to finish. Setup verifies link status for each additional node and checks node telemetry when an AMI account is configured. The same Crusader roles and link-control policy apply to all configured local nodes.
+
+The **Control Node** selector switches the dashboard, Live Caller, and node-specific tools to that node. Node Control shows the source beside the command form. Each browser tab has its own selection. For a private node, enter its coordinates in the Link Map’s station location overrides if you want it plotted. Crusader skips directory matches for nodes marked private.
 
 ### Optional remote access with Tailscale
 
@@ -86,7 +92,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.24 &&
+git checkout v0.1.0-beta.25 &&
 bash install.sh
 ```
 

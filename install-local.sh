@@ -22,7 +22,7 @@ fi
 args=("$@")
 while (( $# )); do
   case "$1" in
-    --node|--port|--ami-user|--control-peer|--config|--warnings|--max-age)
+    --node|--local-node|--private-node|--port|--ami-user|--control-peer|--config|--warnings|--max-age)
       if [[ $# -lt 2 || "$2" == -* ]]; then
         printf 'Missing value for %s\n' "$1" >&2
         exit 1

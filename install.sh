@@ -138,6 +138,15 @@ elif [[ -r /etc/asterisk/rpt.conf ]]; then
 fi
 node_default=''
 if (( ${#local_nodes[@]} == 1 )); then node_default=${local_nodes[0]}; fi
+if [[ "${1:-}" == --reconfigure && -f "$install_dir/launch.args" ]]; then
+  mapfile -d '' -t saved_args < "$install_dir/launch.args"
+  for (( i=0; i+1 < ${#saved_args[@]}; i++ )); do
+    if [[ "${saved_args[i]}" == --node ]]; then
+      node_default=${saved_args[i+1]}
+      break
+    fi
+  done
+fi
 while true; do
   ask 'Local AllStarLink node number' "$node_default"
   [[ "$answer" =~ ^[0-9]{3,10}$ ]] && break
@@ -168,6 +177,36 @@ if [[ -z "$asterisk" ]] || ! timeout 3 "$asterisk" -rx "rpt lstats $node" 2>/dev
   else
     printf 'Asterisk link status could not be verified. Check local Asterisk access if link status is unavailable after startup.\n'
   fi
+fi
+
+if (( ${#local_nodes[@]} > 1 )); then
+  printf 'Optional: enable additional local control nodes. %s stays the default.\n' "$node"
+  additional_nodes=()
+  while true; do
+    ask 'Additional local node number (Enter to finish)'
+    [[ -n "$answer" ]] || break
+    extra=$answer
+    if [[ "$extra" == "$node" ]] || ! printf '%s\n' "${local_nodes[@]}" | grep -Fxq -- "$extra"; then
+      printf 'Choose a different node from the detected list.\n'
+      continue
+    fi
+    if [[ " ${additional_nodes[*]} " == *" $extra "* ]]; then
+      printf 'Node %s is already enabled.\n' "$extra"
+      continue
+    fi
+    status_command=("${asterisk:-/usr/sbin/asterisk}" -rx "rpt lstats $extra")
+    if [[ " ${args[*]} " == *' --sudo-lstats '* ]]; then
+      status_command=(/usr/bin/sudo -n /usr/sbin/asterisk -rx "rpt lstats $extra")
+    fi
+    if ! timeout 3 "${status_command[@]}" 2>/dev/null | grep -qE '^[[:space:]]*NODE[[:space:]]+PEER'; then
+      printf 'Could not read link status for %s with the chosen Asterisk access method.\n' "$extra"
+      continue
+    fi
+    additional_nodes+=("$extra")
+    args+=(--local-node "$extra")
+    ask "Is node $extra private? (y/N)" N
+    if [[ "${answer,,}" == y || "${answer,,}" == yes ]]; then args+=(--private-node "$extra"); fi
+  done
 fi
 
 ask 'Local AMI username for radio activity (blank to skip)'

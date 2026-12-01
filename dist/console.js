@@ -85,6 +85,15 @@ function laneOf(id) { return state.lanes[id] ?? laneDefaults[id]; }
 const detached = new URLSearchParams(location.search).get('panel');
 const liveMode = new URLSearchParams(location.search).get("live") === "1";
 let liveSnapshot = {};
+let controlSource;
+function nodeEndpoint(path) {
+  if (!controlSource) return path;
+  const [endpoint, query] = path.split('?');
+  const params = new URLSearchParams(query);
+  params.set('source',controlSource);
+  return endpoint + '?' + params;
+}
+
 let account = null;
 const callerOnly = new URLSearchParams(location.search).get("view") === "caller";
 const panelOnly = Object.hasOwn(modules, detached);
@@ -1851,7 +1860,9 @@ function renderLiveLinks() {
   form.querySelector('button').disabled = !online || linkCommandBusy;
   renderFavorites();
   byId('count').textContent = online ? links.length : '—';
-  byId('controlNode').textContent = liveSnapshot.node ?? 'Local node';
+  const node = liveSnapshot.node ?? controlSource;
+  byId('controlNode').textContent = node ?? 'Local node';
+  byId('commandSource').textContent = node ? 'Control node ' + node : '';
   status.textContent = online ? (links.length ? 'Direct links from Asterisk' : 'No direct links') : 'Local node status unavailable';
   const signature = JSON.stringify([links,freeEntry,peers,state.linkedDetails,links.map(peerReceiving)]);
   if (list.dataset.signature === signature) return;
@@ -1951,7 +1962,7 @@ byId('liveControl').onsubmit = async event => {
   renderLiveLinks();
   status.textContent = 'Waiting for Asterisk to confirm…';
   try {
-    const response = await fetch('api/link',{
+    const response = await fetch(nodeEndpoint('api/link'),{
       method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({peer,action}),
@@ -1969,7 +1980,7 @@ byId('liveControl').onsubmit = async event => {
 };
 
 async function refreshLiveLinks() {
-  try { liveSnapshot = await fetchJson('api/node'); }
+  try { liveSnapshot = await fetchJson(nodeEndpoint('api/node')); }
   catch { liveSnapshot = {node:liveSnapshot.node}; }
   renderLiveLinks();
   renderLiveMap();
@@ -2087,7 +2098,7 @@ byId('openCaller').onclick = () => {
 };
 
 async function refreshActivity() {
-  try { liveActivity = await fetchJson('api/activity'); }
+  try { liveActivity = await fetchJson(nodeEndpoint('api/activity')); }
   catch { liveActivity = {status:'unavailable',active:[]}; }
   if (callerOnly) updateCaller(liveActivity);
   else {
@@ -2191,7 +2202,7 @@ byId('stationLookup').onsubmit = event => {
   });
 };
 for (const button of stationTools.querySelectorAll('[data-report]')) {
-  button.onclick = () => runStationTool(() => readStationTool('api/local-report?report=' + button.dataset.report));
+  button.onclick = () => runStationTool(() => readStationTool(nodeEndpoint('api/local-report?report=' + button.dataset.report)));
 }
 let openedStationConfig;
 const stationConfig = byId('stationConfigFile');
@@ -2231,13 +2242,13 @@ byId('stationDtmf').onsubmit = event => {
   event.preventDefault();
   const digits = byId('stationDigits').value.toUpperCase();
   if (window.confirm('Send DTMF ' + digits + ' on the local node?')) {
-    runStationTool(() => postJson('api/station-action',{action:'dtmf',digits}));
+    runStationTool(() => postJson(nodeEndpoint('api/station-action'),{action:'dtmf',digits}));
   }
 };
 for (const button of stationTools.querySelectorAll('[data-station-action]')) {
   button.onclick = () => {
     if (window.confirm(button.textContent + ' on the local node?')) {
-      runStationTool(() => postJson('api/station-action',{action:button.dataset.stationAction}));
+      runStationTool(() => postJson(nodeEndpoint('api/station-action'),{action:button.dataset.stationAction}));
     }
   };
 }
@@ -2434,6 +2445,29 @@ async function startLive() {
     return;
   }
   document.documentElement.classList.remove('session-pending');
+  const nodes = session.localNodes ?? [];
+  const url = new URL(location.href);
+  const requested = url.searchParams.get('source');
+  controlSource = nodes.some(node => node.id === requested) ? requested : session.defaultNode;
+  if (controlSource && (nodes.length > 1 || requested !== null)) {
+    url.searchParams.set('source',controlSource);
+    history.replaceState(null,'',url);
+  }
+  const selector = byId('controlNodeSelect');
+  if (!panelOnly && nodes.length > 1) {
+    selector.replaceChildren(...nodes.map(({id,private:isPrivate}) =>
+      new Option(id + (isPrivate ? ' (Private)' : ''),id)));
+    selector.value = controlSource;
+    selector.onchange = () => {
+      url.searchParams.set('source',selector.value);
+      url.searchParams.delete('peer');
+      location.assign(url);
+    };
+    if (!callerOnly) {
+      selector.hidden = false;
+      byId('controlNode').hidden = true;
+    }
+  }
   if (callerOnly) { showCaller(); return; }
   if (!panelOnly) {
     const links = (session.stationShortcuts ?? []).map(shortcut => {

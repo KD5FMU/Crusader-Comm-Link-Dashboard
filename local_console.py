@@ -1,5 +1,6 @@
 """Serve Crusader Comm/Link and a read-only SkywarnPlus status endpoint."""
 import argparse
+from copy import copy
 import errno
 import base64
 import hashlib
@@ -850,6 +851,14 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             raise ValueError("Invalid request body.")
         return data
 
+    def request_node(self, url):
+        selected = parse_qs(url.query, keep_blank_values=True).get("source")
+        if selected is None:
+            return self.options.node
+        if len(selected) != 1 or selected[0] not in self.options.local_nodes:
+            raise ValueError("Control node is not configured.")
+        return selected[0]
+
     def do_GET(self):
         if not self.prepare_route():
             self.send_error(404)
@@ -866,6 +875,10 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             session = {"account":account, "logo":bool(self.options.accounts.logo()),
                        "landing":self.options.accounts.landing()}
             if account:
+                session.update(defaultNode=self.options.node, localNodes=[
+                    {"id": node, "private": node in self.options.private_node}
+                    for node in self.options.local_nodes
+                ])
                 session.update(version=self.options.version, stationShortcuts=station_shortcuts(self.options.https_origin))
             self.send_json(session)
             return
@@ -921,6 +934,13 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             except (OSError, ValueError, KeyError):
                 self.send_json({"message":"Configuration file unavailable to the Crusader service account."}, 400)
             return
+        node = self.options.node
+        if path in {"/api/node", "/api/activity", "/api/local-report"}:
+            try:
+                node = self.request_node(url)
+            except ValueError as error:
+                self.send_json({"message": str(error)}, 400)
+                return
         if path == "/api/local-report":
             report = parse_qs(url.query).get("report", [""])[0]
             if (report in LOCAL_REPORTS.keys() - {"cpu"} or report == "database") and account["role"] != "Administrator":
@@ -936,8 +956,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                             output += f"\nThermal zone 0: {temperature:.1f} °C / {temperature * 1.8 + 32:.1f} °F"
                         except (OSError, ValueError):
                             pass
-                elif report == "database" or (report in REPEATER_REPORTS and self.options.node):
-                    cli = "database show" if report == "database" else f"rpt {REPEATER_REPORTS[report]} {self.options.node}"
+                elif report == "database" or (report in REPEATER_REPORTS and node):
+                    cli = "database show" if report == "database" else f"rpt {REPEATER_REPORTS[report]} {node}"
                     command = ["/usr/sbin/asterisk", "-rx", cli]
                     if report == "connections" and self.options.sudo_lstats:
                         command = ["/usr/bin/sudo", "-n", *command]
@@ -955,14 +975,14 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                 self.send_json({"message":"Report unavailable to the Crusader service account."}, 502)
             return
         if path == "/api/node":
-            result = node_status(self.options.node, self.options.sudo_lstats)
+            result = node_status(node, self.options.sudo_lstats)
             can_control = account["role"] in {"Administrator", "Sysop"}
-            result["controlPeers"] = self.options.control_peer if can_control else []
+            result["controlPeers"] = [peer for peer in self.options.control_peer if peer != node] if can_control else []
             result["freeEntry"] = can_control and self.options.control_any_peer
             if result["status"] == "online" and result["links"] and self.options.ami_user:
                 try:
                     lines = ami_request(self.options.ami_user, self.options.ami_secret,
-                                        {"Action":"RptStatus", "Command":"XStat", "Node":self.options.node})
+                                        {"Action":"RptStatus", "Command":"XStat", "Node":node})
                     modes = link_modes(lines)
                     for link in result["links"]:
                         link["mode"] = modes.get(link["node"])
@@ -974,18 +994,18 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             if len(nodes) > 512 or any(not re.fullmatch(r"[0-9]{3,10}", node) for node in nodes):
                 self.send_json({"message":"Invalid node list."}, 400)
                 return
-            result = self.options.station_directory.lookup(nodes)
+            result = self.options.station_directory.lookup([item for item in nodes if item not in self.options.private_node])
         elif path == "/api/activity":
             result = dict(status="disabled")
             if self.options.ami_user:
                 try:
-                    active = receive_activity(self.options.node, self.options.ami_user, self.options.ami_secret)
-                    result = dict(status="online", active=active, node=self.options.node)
+                    active = receive_activity(node, self.options.ami_user, self.options.ami_secret)
+                    result = dict(status="online", active=active, node=node)
                 except (OSError, ValueError):
                     result = dict(status="unavailable")
             if self.options.ami_user:
                 try:
-                    result.update(radio_keying(self.options.node, self.options.ami_user, self.options.ami_secret))
+                    result.update(radio_keying(node, self.options.ami_user, self.options.ami_secret))
                 except (OSError, ValueError):
                     pass
         elif path == "/api/skywarn-bulletins":
@@ -1084,7 +1104,16 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             except ValueError as error:
                 self.send_json({"message":str(error)}, 400)
             return
-        if self.path == "/api/station-action":
+        url = urlsplit(self.path)
+        if url.path in {"/api/link", "/api/station-action"}:
+            try:
+                node = self.request_node(url)
+            except ValueError as error:
+                self.send_json({"message": str(error)}, 400)
+                return
+            options = copy(options)
+            options.node = node
+        if url.path == "/api/station-action":
             try:
                 payload = self.read_json(512)
                 action = payload["action"]
@@ -1110,7 +1139,7 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             finally:
                 options.control_lock.release()
             return
-        if self.path != "/api/link" or not (options.control_peer or options.control_any_peer):
+        if url.path != "/api/link" or not (options.control_peer or options.control_any_peer):
             self.send_json({"message": "Link controls are disabled."}, 404)
             return
         if account["role"] not in {"Administrator", "Sysop"}:
@@ -1173,6 +1202,8 @@ def main():
     parser.add_argument("--max-age", type=int, default=900, help="Maximum alert report age in seconds")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--node", help="Enable read-only ASL3 status for this local node number")
+    parser.add_argument("--local-node", action="append", default=[], help="Allow selecting this additional local node")
+    parser.add_argument("--private-node", action="append", default=[], help="Keep this configured node out of public station lookups")
     parser.add_argument("--sudo-lstats", action="store_true", help="Use an existing sudo rule for the exact local status command")
     parser.add_argument("--ami-user", help="Enable per-link receive telemetry with a local AMI account")
     parser.add_argument("--control-peer", action="append", default=[], help="Allow link commands for this specific peer; repeat for more peers")
@@ -1188,6 +1219,17 @@ def main():
             parser.error("--control-peer must be a numeric peer ID different from --node")
     if options.node is not None and not re.fullmatch(r"[0-9]{3,10}", options.node):
         parser.error("--node must be a numeric node ID")
+    if options.local_node and not options.node:
+        parser.error("Additional local nodes require --node")
+    options.local_nodes = tuple(dict.fromkeys([options.node, *options.local_node])) if options.node else ()
+    if any(not re.fullmatch(r"[0-9]{3,10}", node) for node in options.local_nodes):
+        parser.error("Local nodes must be numeric node IDs")
+    if not set(options.private_node).issubset(options.local_nodes):
+        parser.error("Private nodes must be configured local nodes")
+    if options.setup_service:
+        for node in options.local_node:
+            if node_status(node, options.sudo_lstats)["status"] != "online":
+                parser.error(f"Could not read Asterisk link status for local node {node}.")
     data = Path(environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "crusader-comm-link"
     credential = data / "ami-credential.json"
     if options.ami_user:
@@ -1212,7 +1254,8 @@ def main():
             parser.error("Invalid AMI credentials")
         if options.setup_service:
             try:
-                receive_activity(options.node, options.ami_user, options.ami_secret)
+                for node in options.local_nodes:
+                    receive_activity(node, options.ami_user, options.ami_secret)
             except (OSError, ValueError):
                 parser.error("Could not verify the AMI account and node. Check the credentials and local Asterisk before retrying.")
     origin_file = data / "https-origin"
