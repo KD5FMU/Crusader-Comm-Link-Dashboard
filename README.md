@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.29 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.30 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -85,6 +85,10 @@ ssh -N -o ExitOnForwardFailure=yes -L 8877:127.0.0.1:8877 YOUR_NODE_USER@YOUR_NO
 
 Then open `http://127.0.0.1:8877/?live=1`. To start Crusader manually on the node, run `"${XDG_DATA_HOME:-$HOME/.local/share}/crusader-comm-link/crusader"`. To refresh service credentials, run `bash install-service.sh`.
 
+## Weather provider
+
+To use [WeatherAPI.com](https://www.weatherapi.com/) for local conditions and the watch-location weather ticker, enter your API key during initial setup or run `bash install.sh --weather` after updating an existing installation. The key is stored in a private file on the node. Crusader uses Open-Meteo when no key is configured. Radar and NWS alerts use their existing feeds.
+
 ## Update, reconfigure, or roll back
 
 Run this from your normal login account on the node.
@@ -92,7 +96,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.29 &&
+git checkout v0.1.0-beta.30 &&
 bash install.sh
 ```
 

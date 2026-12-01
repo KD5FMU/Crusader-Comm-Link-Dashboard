@@ -11,16 +11,16 @@ fi
 
 case "${1:-}" in
   -h|--help)
-    printf '%s\n' 'Usage: bash install.sh [--reconfigure | --tailscale | --twingate]' \
+    printf '%s\n' 'Usage: bash install.sh [--reconfigure | --tailscale | --twingate | --weather]' \
       'First install detects the local node and prompts for settings.' \
       'An update preserves saved settings unless --reconfigure is supplied.'
     exit 0
     ;;
-  ''|--reconfigure|--tailscale|--twingate) ;;
+  ''|--reconfigure|--tailscale|--twingate|--weather) ;;
   *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then
-  printf 'Usage: bash install.sh [--reconfigure | --tailscale | --twingate]\n' >&2
+  printf 'Usage: bash install.sh [--reconfigure | --tailscale | --twingate | --weather]\n' >&2
   exit 2
 fi
 if (( EUID == 0 )); then
@@ -98,6 +98,37 @@ ask() {
   read -r -p "$label: " answer
   answer=${answer:-$default}
 }
+
+configure_weather() (
+  set +x
+  umask 077
+  local key pending
+  printf '%s\n' 'Optional: use WeatherAPI.com for current conditions. Get your key at https://www.weatherapi.com/.'
+  while true; do
+    read -rs -p 'WeatherAPI.com API key (Enter to leave the provider unchanged): ' key
+    printf '\n'
+    [[ -n "$key" ]] || return 0
+    [[ "$key" =~ ^[a-zA-Z0-9_-]{1,128}$ ]] && break
+    printf 'Enter a valid WeatherAPI.com key or press Enter to skip.\n'
+  done
+  pending=$(mktemp "$install_dir/.weatherapi-key.XXXXXX")
+  trap 'rm -f -- "$pending"' EXIT
+  printf '%s\n' "$key" > "$pending"
+  mv -T -- "$pending" "$install_dir/weatherapi-key"
+  printf 'WeatherAPI.com configured.\n'
+)
+
+if [[ "${1:-}" == --weather ]]; then
+  if [[ ! -t 0 || ! -f "$install_dir/launch.args" ]]; then
+    printf 'Install Crusader first, then run --weather in an interactive terminal.\n' >&2
+    exit 1
+  fi
+  configure_weather
+  if systemctl --user is-active --quiet crusader.service; then
+    systemctl --user restart crusader.service
+  fi
+  exit 0
+fi
 
 if [[ -f "$install_dir/launch.args" && $# -eq 0 ]]; then
   CRUSADER_INSTALL_WIZARD=1 bash "$source_dir/install-local.sh"
@@ -251,6 +282,7 @@ if $advanced; then
 fi
 
 CRUSADER_INSTALL_WIZARD=1 bash "$source_dir/install-local.sh" "${args[@]}"
+configure_weather
 if systemctl --user is-enabled --quiet crusader.service 2>/dev/null; then
   bash "$source_dir/install-service.sh"
 elif [[ -d /run/systemd/system ]] || systemctl --user show-environment >/dev/null 2>&1; then

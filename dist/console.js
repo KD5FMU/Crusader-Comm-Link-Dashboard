@@ -586,6 +586,23 @@ let tickerItems = [], tickerIndex = 0, tickerTimer, tickerPaused;
 
 const conditions = {0:'Clear',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Freezing fog',95:'Thunderstorms'};
 let localWeatherKey, localWeatherRequest = 0;
+let weatherApi = false;
+
+async function currentWeather(lat, lon, us, includeDetails = false) {
+  if (weatherApi) {
+    const data = await fetchJson('api/current-weather?' + new URLSearchParams({lat,lon}));
+    return {provider:'WeatherAPI.com',description:data.description,
+      temperature:us ? data.temperatureF : data.temperatureC,
+      wind:us ? data.windMph : data.windKph, direction:data.windDirection, humidity:data.humidity};
+  }
+  const query = new URLSearchParams({latitude:lat,longitude:lon,
+    current:'temperature_2m,weather_code' + (includeDetails ? ',relative_humidity_2m,wind_speed_10m,wind_direction_10m' : ''),
+    temperature_unit:us ? 'fahrenheit' : 'celsius', wind_speed_unit:us ? 'mph' : 'kmh'});
+  const {current} = await fetchJson('https://api.open-meteo.com/v1/forecast?' + query);
+  return {provider:'Open-Meteo',temperature:current.temperature_2m, code:current.weather_code,
+    wind:current.wind_speed_10m, humidity:current.relative_humidity_2m,
+    direction:['N','NE','E','SE','S','SW','W','NW'][Math.round(current.wind_direction_10m / 45) % 8]};
+}
 
 async function refreshLocalWeather(force = false) {
   const place = parsePlaces(state.watchPlaces)?.[0];
@@ -613,21 +630,16 @@ async function refreshLocalWeather(force = false) {
   try {
     const {name,lat,lon} = place ? await resolveWatchPlace(place) :
       {name:liveMode ? 'Control node ' + liveSnapshot.node : 'St. Louis, MO',lat:coords[0],lon:coords[1]};
-    const query = new URLSearchParams({latitude:lat,longitude:lon,
-      current:'temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m,wind_direction_10m',
-      temperature_unit:us ? 'fahrenheit' : 'celsius',wind_speed_unit:us ? 'mph' : 'kmh'});
-    const {current} = await fetchJson('https://api.open-meteo.com/v1/forecast?' + query);
+    const {temperature,code,provider,description,wind,direction,humidity} = await currentWeather(lat,lon,us,true);
     if (request !== localWeatherRequest) return;
-    if (!Number.isFinite(current?.temperature_2m)) throw new Error('Missing temperature');
-    byId('temperature').textContent = current.temperature_2m + (us ? '°F' : '°C');
-    const code = current.weather_code;
-    const description = conditions[code] ?? (code >= 95 ? 'Thunderstorms' : code >= 85 ? 'Snow showers' :
+    if (!Number.isFinite(temperature)) throw new Error('Missing temperature');
+    byId('temperature').textContent = temperature + (us ? '°F' : '°C');
+    const condition = description ?? conditions[code] ?? (code >= 95 ? 'Thunderstorms' : code >= 85 ? 'Snow showers' :
       code >= 80 ? 'Rain showers' : code >= 70 ? 'Snow' : code >= 60 ? 'Rain' : code >= 50 ? 'Drizzle' : '');
-    summary.textContent = [description,name,'Open-Meteo'].filter(Boolean).join(' · ');
-    const direction = ['N','NE','E','SE','S','SW','W','NW'][Math.round(current.wind_direction_10m / 45) % 8];
-    byId('wind').textContent = Number.isFinite(current.wind_speed_10m) ?
-      [direction,current.wind_speed_10m,us ? 'mph' : 'km/h'].filter(value => value != null).join(' ') : '—';
-    byId('humidity').textContent = Number.isFinite(current.relative_humidity_2m) ? current.relative_humidity_2m + '%' : '—';
+    summary.textContent = [condition,name,provider].filter(Boolean).join(' · ');
+    byId('wind').textContent = Number.isFinite(wind) ?
+      [direction,wind,us ? 'mph' : 'km/h'].filter(value => value != null).join(' ') : '—';
+    byId('humidity').textContent = Number.isFinite(humidity) ? humidity + '%' : '—';
     details.dataset.ready = 'true';
     details.hidden = !state.weatherDetails;
   } catch {
@@ -660,8 +672,9 @@ function refreshWatchWeather(force = false) {
     const {name,lat,lon} = location;
     const results = [];
     const us = state.units === 'us';
-    const weather = state.tickerWeather ? fetchJson('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({latitude:lat,longitude:lon,current:'temperature_2m,weather_code',temperature_unit:us ? 'fahrenheit' : 'celsius'}))
-      .then(({current}) => name + ' · ' + current.temperature_2m + (us ? '°F' : '°C') + ' · ' + (conditions[current.weather_code] ?? (current.weather_code < 60 ? 'Drizzle' : current.weather_code < 70 ? 'Rain' : current.weather_code < 80 ? 'Snow' : 'Showers')) + ' · Open-Meteo')
+    const weather = state.tickerWeather ? currentWeather(lat,lon,us)
+      .then(({temperature,description,code,provider}) => name + ' · ' + temperature + (us ? '°F' : '°C') + ' · ' +
+        (description ?? conditions[code] ?? (code < 60 ? 'Drizzle' : code < 70 ? 'Rain' : code < 80 ? 'Snow' : 'Showers')) + ' · ' + provider)
       .catch(() => name + ' · Weather unavailable') : null;
     const alerts = state.tickerAlerts ? fetchJson('https://api.weather.gov/alerts/active?point=' + encodeURIComponent(lat + ',' + lon))
       .then(data => data.features.map(({properties}) => ({text:name + ' · ' + (properties.headline ?? properties.event) + ' · NWS',
@@ -2440,6 +2453,7 @@ async function startLive() {
   try {
     session = await fetchJson('api/session');
     account = session.account;
+    weatherApi = session.weatherApi === true;
     if (session.landing) landingAppearance = session.landing;
     setBrandLogo(session.logo);
   } catch {

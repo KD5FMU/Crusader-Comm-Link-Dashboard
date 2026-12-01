@@ -33,7 +33,7 @@ from pathlib import Path
 from stat import S_ISREG
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, unquote, urljoin, urlsplit
+from urllib.parse import parse_qs, urlencode, unquote, urljoin, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
@@ -719,6 +719,63 @@ def link_modes(lines):
             for item in line.partition(":")[2].replace(",", " ").split() if len(item) > 1 and item[0] in modes}
 
 
+class CurrentWeather:
+    def __init__(self, path):
+        self.key = ""
+        try:
+            with path.open(encoding="ascii") as stream:
+                info = fstat(stream.fileno())
+                if info.st_uid == geteuid() and not info.st_mode & 0o077:
+                    key = stream.read(130).strip()
+                    if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key):
+                        self.key = key
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            LOGGER.warning("Could not read the WeatherAPI credential file.")
+        self.lock = Lock()
+        self.cache = OrderedDict()
+
+    def current(self, query):
+        if not self.key:
+            return {"message": "WeatherAPI.com is not configured."}, 404
+        params = parse_qs(query)
+        try:
+            lat, lon = (float(params[name][0]) for name in ("lat", "lon"))
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError
+        except (KeyError, ValueError):
+            return {"message": "Invalid weather coordinates."}, 400
+
+        point = f"{lat:.3f},{lon:.3f}"
+        with self.lock:
+            expires, result = self.cache.get(point, (0, None))
+            if expires > time.monotonic():
+                return result
+            try:
+                url = "https://api.weatherapi.com/v1/current.json?" + urlencode(
+                    {"key": self.key, "q": point, "aqi": "no"})
+                limit = 64 * 1024
+                with urlopen(url, timeout=4) as response:
+                    raw = response.read(limit + 1)
+                if len(raw) > limit:
+                    raise ValueError
+                current = json.loads(raw)["current"]
+                result = ({
+                    "description": current["condition"]["text"],
+                    "temperatureC": current["temp_c"], "temperatureF": current["temp_f"],
+                    "windKph": current["wind_kph"], "windMph": current["wind_mph"],
+                    "windDirection": current["wind_dir"], "humidity": current["humidity"],
+                }, 200)
+            except (OSError, ValueError, KeyError, TypeError):
+                result = ({"message": "WeatherAPI.com conditions are unavailable."}, 502)
+            self.cache[point] = (time.monotonic() + (300 if result[1] == 200 else 30), result)
+            self.cache.move_to_end(point)
+            if len(self.cache) > 128:
+                self.cache.popitem(last=False)
+            return result
+
+
 class AircraftFeed:
     def __init__(self):
         self.lock = Lock()
@@ -940,7 +997,7 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                     {"id": node, "private": node in self.options.private_node}
                     for node in self.options.local_nodes
                 ])
-                session.update(version=self.options.version, stationShortcuts=station_shortcuts(self.options.https_origin))
+                session.update(weatherApi=bool(self.options.current_weather.key), version=self.options.version, stationShortcuts=station_shortcuts(self.options.https_origin))
             self.send_json(session)
             return
         landing_types = {"/api/landing/foreground":"image/png", "/api/landing/background":"image/jpeg",
@@ -972,6 +1029,10 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/users":
             self.send_json({"users":self.options.accounts.users()} if account["role"] == "Administrator" else {"message":"Administrator access required."}, 200 if account["role"] == "Administrator" else 403)
+            return
+        if path == "/api/current-weather":
+            payload, status = self.options.current_weather.current(url.query)
+            self.send_json(payload, status)
             return
         if path == "/api/aircraft":
             payload, status = self.options.aircraft_feed.nearby(url.query)
@@ -1355,6 +1416,7 @@ def main():
     options.station_directory = StationDirectory()
     options.news_feeds = NewsFeeds()
     options.aircraft_feed = AircraftFeed()
+    options.current_weather = CurrentWeather(data / "weatherapi-key")
     options.skywarn_bulletins = SkywarnBulletins(options.config)
     options.control_lock = Lock()
     handler = partial(ConsoleHandler, options=options, directory=Path(__file__).resolve().parent / "dist")
