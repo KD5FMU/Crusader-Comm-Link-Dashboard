@@ -729,19 +729,7 @@ WEATHER_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, Over
 
 
 class CurrentWeather:
-    def __init__(self, path):
-        self.key = ""
-        try:
-            with path.open(encoding="ascii") as stream:
-                info = fstat(stream.fileno())
-                if info.st_uid == geteuid() and not info.st_mode & 0o077:
-                    key = stream.read(130).strip()
-                    if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key):
-                        self.key = key
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError):
-            LOGGER.warning("Could not read the WeatherAPI credential file.")
+    def __init__(self):
         self.lock = Lock()
         self.cache = OrderedDict()
 
@@ -808,31 +796,18 @@ class CurrentWeather:
         return None
 
     def fetch(self, point):
-        if self.key:
-            return self.fetch_primary(point)
         try:
             return self.fetch_primary(point)
         except WEATHER_ERRORS:
             return self.fetch_nws(point)
 
     def fetch_primary(self, point):
-        if self.key:
-            url = "https://api.weatherapi.com/v1/current.json?" + urlencode(
-                {"key": self.key, "q": point, "aqi": "no"})
-        else:
-            lat, lon = point.split(",")
-            url = "https://api.open-meteo.com/v1/forecast?" + urlencode({
-                "latitude": lat, "longitude": lon,
-                "current": "temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m,wind_direction_10m",
-            })
+        lat, lon = point.split(",")
+        url = "https://api.open-meteo.com/v1/forecast?" + urlencode({
+            "latitude": lat, "longitude": lon,
+            "current": "temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m,wind_direction_10m",
+        })
         current = self.read_json(url, timeout=4, limit=64 * 1024)["current"]
-        if self.key:
-            return {
-                "provider": "WeatherAPI.com", "description": current["condition"]["text"],
-                "temperatureC": current["temp_c"], "temperatureF": current["temp_f"],
-                "windKph": current["wind_kph"], "windMph": current["wind_mph"],
-                "windDirection": current["wind_dir"], "humidity": current["humidity"],
-            }
 
         temperature = current["temperature_2m"]
         if not isinstance(temperature, (int, float)) or not math.isfinite(temperature):
@@ -870,14 +845,13 @@ class CurrentWeather:
                 except WEATHER_ERRORS:
                     stale = True
                 now = time.monotonic()
-                delay = (30 if stale else 300) if self.key else uniform(12 * 60, 18 * 60)
+                delay = uniform(12 * 60, 18 * 60)
                 self.cache[point] = (now + delay, fetched_at, payload, stale)
                 if len(self.cache) > 128:
                     self.cache.popitem(last=False)
             if payload is not None and now - fetched_at < 3600:
                 return {**payload, "stale": stale}, 200
-            provider = "WeatherAPI.com" if self.key else "Open-Meteo and NWS"
-            return {"message": f"{provider} conditions are unavailable."}, 502
+            return {"message": "Open-Meteo and NWS conditions are unavailable."}, 502
 
 
 class AircraftFeed:
@@ -1573,7 +1547,7 @@ def main():
     options.station_directory = StationDirectory()
     options.news_feeds = NewsFeeds()
     options.aircraft_feed = AircraftFeed()
-    options.current_weather = CurrentWeather(data / "weatherapi-key")
+    options.current_weather = CurrentWeather()
     options.skywarn_bulletins = SkywarnBulletins(options.config)
     options.control_lock = Lock()
     handler = partial(ConsoleHandler, options=options, directory=Path(__file__).resolve().parent / "dist")

@@ -11,7 +11,7 @@ Run these commands in a terminal **on the ASL3 node** as your normal login user.
 
 ```sh
 sudo apt install git curl python3 python3-yaml &&
-git clone --branch v0.1.0-beta.36 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
+git clone --branch v0.1.0-beta.37 https://github.com/KD5FMU/Crusader-Comm-Link-Dashboard.git &&
 cd Crusader-Comm-Link-Dashboard &&
 bash install.sh
 ```
@@ -91,7 +91,7 @@ Then open `http://127.0.0.1:8877/?live=1`. To start Crusader manually on the nod
 
 ## Weather provider
 
-To use [WeatherAPI.com](https://www.weatherapi.com/) for local conditions and the watch-location weather ticker, enter your API key during initial setup or run `bash install.sh --weather` after updating an existing installation. The key is stored in a private file on the node. When no key is configured, Crusader tries Open-Meteo first and automatically falls back to recent National Weather Service station observations where available. The dashboard identifies the source of the reading. Radar and NWS alerts use their existing feeds.
+Crusader uses Open-Meteo for local conditions and the watch-location weather ticker, with recent National Weather Service station observations as a fallback where available. No weather API key is required. The dashboard identifies the source of the reading. Radar and NWS alerts use their existing feeds.
 
 In live mode, the tile and ticker share the node’s current-weather cache across browser tabs. They check it every five minutes. For Open-Meteo, the first request for a location fetches immediately. After that the node rechecks on demand once a randomized 12–18 minute cache interval has elapsed. If a refresh fails, the dashboard marks the last successful reading as cached and can display it for up to one hour.
 
@@ -102,7 +102,7 @@ Run this from your normal login account on the node.
 ```sh
 cd "$HOME/Crusader-Comm-Link-Dashboard" &&
 git fetch --tags &&
-git checkout v0.1.0-beta.36 &&
+git checkout v0.1.0-beta.37 &&
 bash install.sh
 ```
 
